@@ -1,0 +1,53 @@
+[project]
+name = "tidy-apple-notes"
+version = "0.1.0"
+description = "Rewrite Apple Notes with an LLM in a controlled way: export, edit, apply, undo"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Timothy Corbett-Clark", email = "timothy@corbettclark.com" }]
+requires-python = ">=3.11"
+keywords = ["apple-notes", "notes", "markdown", "llm", "applescript", "tidy"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: MacOS X",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "appscript>=1.5.0",
+    "markdownify>=1.2.0",
+    "beautifulsoup4>=4.12",
+    "markdown2>=2.5",
+    "pyyaml>=6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/tcorbettclark/tidy-apple-notes"
+Repository = "https://github.com/tcorbettclark/tidy-apple-notes"
+Issues = "https://github.com/tcorbettclark/tidy-apple-notes/issues"
+
+[project.scripts]
+tan = "tidy_apple_notes.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0", "build>=1.2"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tidy_apple_notes"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["live: writes to the real Notes app; requires --live"]
