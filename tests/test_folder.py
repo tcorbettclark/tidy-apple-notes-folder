@@ -411,5 +411,5 @@ def test_reformat_sends_blank_lines_as_empty_paragraphs(backend, tmp_path: Path)
     assert "one\n\ntwo" in (run.path / "work" / "Spaced.md").read_text()
     run.apply(backend=backend)
     html = backend.created[0][1]
-    assert html == "<h1>Spaced</h1><div>one</div><div><br></div><div>two</div>"
+    assert html == "<h1>Spaced</h1><div><br></div><div>one</div><div><br></div><div>two</div>"
     assert "<p>" not in html and "<font" not in html

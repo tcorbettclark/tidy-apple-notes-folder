@@ -26,11 +26,31 @@ def test_an_empty_header_row_is_dropped():
     assert "<thead>" not in out and "<td>A</td>" in out
 
 
-def test_nested_lists_are_flattened_to_notes_own_shape():
-    out = convert.md_to_html("- outer\n  - nested")
-    assert out.count("<ul>") == 2
-    assert out.index("outer") < out.index("<div><br></div>") < out.index("nested")
-    assert "</li></ul>" not in out          # nothing nested, as Notes cannot read it
+def test_nested_lists_use_notes_nesting_shape():
+    """Notes nests an inner list inside the parent list, between its <li>s."""
+    out = convert.md_to_html("- parent\n  - child\n- next")
+    assert out.index("parent") < out.index("<ul>\n<li>child") < out.index("next")
+    assert "</li></ul>" not in out          # not the conventional <li><ul> form
+
+
+def test_notes_nesting_shape_is_read_back_as_indented_bullets():
+    md = convert.html_to_md("<ul><li>parent</li><ul><li>child</li></ul><li>next</li></ul>")
+    assert "  - child" in md
+    assert md.index("- parent") < md.index("  - child") < md.index("- next")
+
+
+def test_no_blank_line_hugs_a_list():
+    out = convert.md_to_html("para\n\n- a\n- b\n\nafter")
+    assert "<div><br></div>" not in out
+
+
+def test_a_legacy_amp_entity_does_not_accumulate():
+    assert convert.html_to_md("<div>DS&ampAI</div>").strip() == "DS&AI"
+    assert "&amp;amp" not in convert.md_to_html(convert.html_to_md("<div>DS&ampAI</div>"))
+
+
+def test_a_blank_body_paragraph_follows_the_title():
+    assert convert.note_html("T", "<div>b</div>") == "<h1>T</h1><div><br></div><div>b</div>"
 
 
 def test_headings_stored_as_styled_divs_are_read_back():
@@ -94,11 +114,11 @@ def test_md_to_html_makes_a_table():
 
 
 def test_note_html_puts_the_title_first_as_an_h1():
-    assert convert.note_html("Title", "<div>b</div>") == "<h1>Title</h1><div>b</div>"
+    assert convert.note_html("Title", "<div>b</div>") == "<h1>Title</h1><div><br></div><div>b</div>"
 
 
 def test_note_html_escapes_the_title():
-    assert convert.note_html("A & B <x>", "") == "<h1>A &amp; B &lt;x&gt;</h1>"
+    assert convert.note_html("A & B <x>", "") == "<h1>A &amp; B &lt;x&gt;</h1><div><br></div>"
 
 
 def test_strip_title_removes_a_leading_h1():

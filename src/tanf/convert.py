@@ -69,6 +69,16 @@ def carry_over(html: str) -> dict[str, int]:
     return {k: v for k, v in counts.items() if v}
 
 
+def _unnest_from_notes(soup: BeautifulSoup) -> None:
+    """Inverse of _nest_for_notes: adopt a child list into the <li> before it."""
+    for outer in soup.find_all(["ul", "ol"]):
+        for inner in outer.find_all(["ul", "ol"], recursive=False):
+            previous = inner.find_previous_sibling("li")
+            if previous is not None:
+                inner.extract()
+                previous.append(inner)
+
+
 def _restore_headings(soup: BeautifulSoup) -> None:
     """Notes stores a heading as a bold div with a font size; read it back as one.
 
@@ -96,32 +106,23 @@ def _restore_headings(soup: BeautifulSoup) -> None:
         div.replace_with(heading)
 
 
-def _flatten_nested_lists(html: str) -> str:
-    """Notes cannot read a list nested inside an <li>; write its own shape instead.
+def _nest_for_notes(html: str) -> str:
+    """Rewrite `<li>…<ul>` into the nesting shape Notes itself uses.
 
-    Notes serialises a sub-list as a sibling list after a blank line, so that is
-    what we emit — a sub-list it can actually read back, rather than markup that
-    gets mangled into the parent list on import.
+    Notes parses and stores a sub-list as a child of the *parent list*, sitting
+    between the `<li>` elements, not inside one:
+
+        <ul><li>parent</li><ul><li>child</li></ul><li>next</li></ul>
+
+    Emitting the conventional `<li><ul>` form makes Notes mangle the sub-items
+    into a flat list, so we translate to its shape on the way in.
     """
     soup = BeautifulSoup(html, "html.parser")
-    for _ in range(20):  # bounded: nesting is shallow in practice
-        moved = False
-        for li in soup.find_all("li"):
-            sub = li.find(["ul", "ol"], recursive=False)
-            if sub is None:
-                continue
-            parent = li.find_parent(["ul", "ol"])
-            if parent is None:
-                continue
+    for li in soup.find_all("li"):
+        sub = li.find(["ul", "ol"], recursive=False)
+        if sub is not None:
             sub.extract()
-            spacer = soup.new_tag("div")
-            spacer.append(soup.new_tag("br"))
-            parent.insert_after(sub)
-            parent.insert_after(spacer)      # ends up between the two lists
-            moved = True
-            break
-        if not moved:
-            break
+            li.insert_after(sub)
     return str(soup).replace("<br/>", "<br>")
 
 
@@ -183,7 +184,9 @@ def md_to_html(markdown_text: str) -> str:
 
         heading = _HEADING_RE.match(line)
         if heading:
-            out.append(f"<h{len(heading.group(1))}>{_inline(heading.group(2))}</h{len(heading.group(1))}>")
+            text = _inline(heading.group(2))
+            if text.strip():           # an empty heading is a Notes artefact
+                out.append(f"<h{len(heading.group(1))}>{text}</h{len(heading.group(1))}>")
             i += 1
             continue
 
@@ -200,7 +203,7 @@ def md_to_html(markdown_text: str) -> str:
                     break
                 block.append(lines[i])
                 i += 1
-            out.append(_flatten_nested_lists(_block(block)))
+            out.append(_nest_for_notes(_block(block)))
             continue
 
         if line.strip().startswith("|") and i + 1 < n and _TABLE_SEP_RE.match(lines[i + 1]):
@@ -214,8 +217,13 @@ def md_to_html(markdown_text: str) -> str:
         out.append(f"<div>{_inline(line)}</div>")
         i += 1
     html = "".join(out)
-    # blank lines at the top and bottom of a note are noise, not structure
     spacer = "<div><br></div>"
+    # Notes puts no blank line between a paragraph and the list it introduces;
+    # a blank *between two lists* is real separation and stays.
+    s_ = re.escape(spacer)
+    html = re.sub(rf"(?<!</(?:ul|ol)>){s_}(?=<(?:ul|ol)[ >])", "", html)
+    html = re.sub(rf"(?<=</(?:ul|ol)>){s_}(?!<(?:ul|ol)[ >])", "", html)
+    # blank lines at the top and bottom of a note are noise, not structure
     while html.startswith(spacer):
         html = html[len(spacer):]
     while html.endswith(spacer):
@@ -231,8 +239,13 @@ def _unwrap_objects(soup: BeautifulSoup) -> None:
 def html_to_md(html: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
     _unwrap_objects(soup)
+    _unnest_from_notes(soup)
     _restore_headings(soup)
     text = markdownify(str(soup), heading_style="ATX", bullets="-")
+    # Notes stores a literal & as "&amp", sometimes without the semicolon;
+    # markdownify passes that through and markdown2 re-escapes it, so every
+    # round trip would add another "amp". Normalise before writing the file.
+    text = text.replace("&amp;", "&").replace("&amp", "&")
     text = re.sub(r"\n{3,}", "\n\n", text)      # blank runs normalise to one
     return text.strip() + "\n"
 
@@ -246,7 +259,7 @@ def note_html(title: str, body_html: str) -> str:
     Title. Passing ``name`` *as well* makes the title appear twice, so callers
     send the body only — see backend.create.
     """
-    return f"<h1>{html.escape(title)}</h1>{body_html}"
+    return f"<h1>{html.escape(title)}</h1><div><br></div>{body_html}"
 
 
 def _flatten_text(text: str) -> str:

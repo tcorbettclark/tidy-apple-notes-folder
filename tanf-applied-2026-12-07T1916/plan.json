@@ -1,8 +1,8 @@
 {
- "written": "2026-12-07T18:16:57+00:00",
+ "written": "2026-12-07T19:16:56+00:00",
  "creates": [
   {
-   "slug": "bffcf56a",
+   "slug": "2e3d1948",
    "title": "Lionel",
    "filename": "Lionel.md",
    "sources": [
@@ -14,10 +14,10 @@
  ],
  "archives": [
   {
-   "slug": "bffcf56a",
+   "slug": "2e3d1948",
    "note_id": "x-coredata://EA49C8A0-1D72-4E2E-9E49-0DE4DD504B2A/ICNote/p1585",
    "title": "Lionel",
-   "new_title": "[tanf-archived 2026-12-07T1816] Lionel",
+   "new_title": "[tanf-archived 2026-12-07T1916] Lionel",
    "reason": "reformat"
   }
  ]
