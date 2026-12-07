@@ -74,9 +74,35 @@ def md_to_html(markdown_text: str) -> str:
     return markdown2.markdown(markdown_text, extras=MARKDOWN2_EXTRAS)
 
 
-def note_html(title: str, body_html: str) -> str:
-    """The body Notes expects: title as the first line, as an h1."""
-    return f"<h1>{title}</h1>\n{body_html}"
+def note_html(body_html: str) -> str:
+    """The body to send. The title is *not* included.
+
+    Notes generates the title line itself from the note's ``name``; adding an h1
+    as well makes the title appear twice (verified against a live store).
+    """
+    return body_html
+
+
+def _flatten_text(text: str) -> str:
+    return " ".join((text or "").split()).strip().casefold()
+
+
+def strip_title(html: str, title: str) -> str:
+    """Remove the leading element that just repeats the note's title.
+
+    Notes stores the title as the first line of the body — an ``<h1>`` for notes
+    written in the app, a plain ``<div>`` for notes created through scripting.
+    Either way it is the title, and it must not leak into the Markdown body.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    want = _flatten_text(title)
+    for element in soup.find_all(["h1", "div"], limit=6):
+        if element.find(["div", "h1", "table", "ul", "ol", "img", "object"]):
+            break  # not a bare title line
+        if _flatten_text(element.get_text()) == want:
+            element.decompose()
+        break
+    return str(soup)
 
 
 def clean_ref(src: str) -> str:

@@ -2,7 +2,7 @@
 
 import pytest
 
-from tidy_apple_notes.names import archive_title, is_generated, new_slug, safe_filename
+from tanf.names import archive_title, is_generated, new_slug, safe_filename
 
 
 @pytest.mark.parametrize(
@@ -28,9 +28,9 @@ def test_safe_filename_truncates():
 @pytest.mark.parametrize(
     "title",
     [
-        "[tan-archived 2026-12-07T1530] Foo",
+        "[tanf-archived 2026-12-07T1530] Foo",
         "[tan-pytest-archived 2026-12-07T1530] Foo",
-        "[tan-undone 2026-12-07T1530] Foo",
+        "[tanf-undone 2026-12-07T1530] Foo",
     ],
 )
 def test_is_generated_recognises_tool_titles(title):
@@ -44,7 +44,7 @@ def test_is_generated_ignores_everything_else(title):
 
 def test_archive_title_round_trips_through_is_generated():
     title = archive_title("Foo", "2026-12-07T1530")
-    assert title == "[tan-archived 2026-12-07T1530] Foo"
+    assert title == "[tanf-archived 2026-12-07T1530] Foo"
     assert is_generated(title)
 
 

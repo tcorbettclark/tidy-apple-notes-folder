@@ -40,6 +40,9 @@ class NotesBackend(Protocol):
     def rename(self, note_id: str, title: str) -> None:
         """Rename a note in place."""
 
+    def body_of(self, folder: str, note_id: str) -> str:
+        """The HTML body of one note — used by `verify` to read back what landed."""
+
 
 class AppScriptBackend:
     """The real thing. Requires macOS, Notes.app and Automation permission."""
@@ -116,6 +119,12 @@ class AppScriptBackend:
         ref = self._folder(folder)
         note = ref.make(new=k.note, with_properties={k.name: title, k.body: html})
         return note.id()
+
+    def body_of(self, folder: str, note_id: str) -> str:
+        refs = self._note_refs(folder)
+        if note_id not in refs:
+            raise NotesError(f"note {note_id} not found in {folder!r}")
+        return refs[note_id].body()
 
     def rename(self, note_id: str, title: str) -> None:
         for folder in self._app.folders():

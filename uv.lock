@@ -376,7 +376,7 @@ wheels = [
 ]
 
 [[package]]
-name = "tidy-apple-notes"
+name = "tanf"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

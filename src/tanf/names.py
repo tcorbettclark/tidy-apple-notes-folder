@@ -11,9 +11,9 @@ from __future__ import annotations
 import re
 import secrets
 
-# "[tan-archived 2026-12-07T1530] Foo", "[tan-pytest-archived …] Foo",
-# "[tan-undone …] Foo" — every title the tool generates for its own bookkeeping.
-GENERATED_RE = re.compile(r"^\[tan-(?:[\w]+-)?(?:archived|undone)\b")
+# "[tanf-archived 2026-12-07T1530] Foo", "[tan-pytest-archived …] Foo",
+# "[tanf-undone …] Foo" — every title the tool generates for its own bookkeeping.
+GENERATED_RE = re.compile(r"^\[tanf?-(?:[\w]+-)?(?:archived|undone)\b")
 
 MAX_STEM = 180
 
@@ -28,7 +28,7 @@ def safe_filename(title: str) -> str:
 
 
 def is_generated(title: str) -> bool:
-    """True for titles `tan` created itself: archived notes and undone creations."""
+    """True for titles `tanf` created itself: archived notes and undone creations."""
     return bool(GENERATED_RE.match(title or ""))
 
 
@@ -39,8 +39,8 @@ def stamp_now(prefix: int = 0) -> str:
 
 
 def archive_title(title: str, stamp: str, kind: str = "archived") -> str:
-    """``kind="archived"`` → ``[tan-archived 2026-12-07T1530] Foo``."""
-    return f"[tan-{kind} {stamp}] {title}"
+    """``kind="archived"`` → ``[tanf-archived 2026-12-07T1530] Foo``."""
+    return f"[tanf-{kind} {stamp}] {title}"
 
 
 def new_slug() -> str:

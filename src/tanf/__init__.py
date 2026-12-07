@@ -1,18 +1,20 @@
 """Tidy Apple Notes with an LLM, in a controlled way.
 
-    from tidy_apple_notes import Round
+    from tanf import Folder
 
-    run = Round.export(folder="Ctrl Thinking")   # -> ./tan-working-<date>/
+    run = Folder.export(folder="Ctrl Thinking")   # -> ./tanf-working-<date>/
     rows = run.status()                          # unchanged | edited | new | dropped | stale
 """
 
 from .backend import AppScriptBackend, NoteMeta, NotesBackend, NotesError
-from .round import (
+from .folder import (
+    NoteCheck,
+    VerifyReport,
     ApplyResult,
     NoteStatus,
     PlannedArchive,
     PlannedCreate,
-    Round,
+    Folder,
     UndoResult,
     read_front,
     render_front,
@@ -21,10 +23,12 @@ from .round import (
 __version__ = "0.1.0"
 
 __all__ = [
-    "Round",
+    "Folder",
     "NoteStatus",
     "ApplyResult",
     "UndoResult",
+    "NoteCheck",
+    "VerifyReport",
     "PlannedCreate",
     "PlannedArchive",
     "NoteMeta",

@@ -1,4 +1,4 @@
-"""`tan` — command line over tidy_apple_notes.Round."""
+"""`tanf` — command line over tanf.Folder."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .backend import NotesError
-from .round import Round
+from .folder import Folder
 
 STATE_ORDER = ["stale", "edited", "renamed", "new", "dropped", "unknown", "unchanged"]
 
@@ -28,14 +28,14 @@ def _print_status(rows) -> None:
 
 
 def cmd_export(args) -> int:
-    run = Round.export(args.folder, parent=args.dir, extract_images=not args.no_images)
+    run = Folder.export(args.folder, parent=args.dir, extract_images=not args.no_images)
     notes = list(run.notes.values())
     words = sum(n["words"] for n in notes)
     images = sum(len(n.get("images") or []) for n in notes)
     with_images = sum(1 for n in notes if n.get("images"))
 
     print(f"round   {run.path}")
-    print(f"folder  {run.folder}")
+    print(f"folder  {run.name}")
     print(f"notes   {len(notes)}")
     print(f"words   {words:,}")
     print(f"images  {images} in {with_images} notes")
@@ -45,14 +45,14 @@ def cmd_export(args) -> int:
         for n in biggest:
             print(f"  {n['title']:<40} {n['words']:>6} words")
     print(f"\nnext    cd {run.path} && cat AGENTS.md")
-    print("        tan status")
+    print("        tanf status")
     return 0
 
 
 def cmd_status(args) -> int:
-    run = Round.find(args.run)
+    run = Folder.find(args.run)
     print(f"round   {run.path}")
-    print(f"folder  {run.folder}   state: {run.state}\n")
+    print(f"folder  {run.name}   state: {run.state}\n")
     rows = run.status(live=not args.offline)
     _print_status(rows)
     if any(r.state == "stale" for r in rows):
@@ -61,7 +61,7 @@ def cmd_status(args) -> int:
 
 
 def cmd_diff(args) -> int:
-    run = Round.find(args.run)
+    run = Folder.find(args.run)
     rows = [r for r in run.status(live=False) if r.changed]
     if not rows:
         print("nothing changed")
@@ -79,7 +79,7 @@ def cmd_diff(args) -> int:
 
 
 def cmd_apply(args) -> int:
-    run = Round.find(args.run)
+    run = Folder.find(args.run)
     result = run.apply(dry_run=args.dry_run)
     print(f"round   {run.path}")
     if result.aborted:
@@ -106,7 +106,7 @@ def cmd_apply(args) -> int:
 
 
 def cmd_undo(args) -> int:
-    run = Round.find(args.run)
+    run = Folder.find(args.run)
     result = run.undo()
     print(f"round   {run.path}")
     for title in result.restored:
@@ -123,13 +123,28 @@ def cmd_undo(args) -> int:
     return 0
 
 
+def cmd_verify(args) -> int:
+    run = Folder.find(args.run)
+    report = run.verify()
+    print(f"working copy   {run.path.name}\n")
+    for c in report.checks:
+        print(f"  {c.status:<11} {c.title}" + (f"  — {c.detail}" if c.detail else ""))
+    for c in report.problems:
+        if c.diff:
+            print(f"\n--- {c.title} ---\n{c.diff}")
+    good = sum(1 for c in report.checks if c.status in {"identical", "formatting"})
+    print(f"\n{good}/{len(report.checks)} as sent"
+          + ("" if report.ok else f" — {len(report.problems)} need attention"))
+    return 0 if report.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="tan", description=__doc__)
+    parser = argparse.ArgumentParser(prog="tanf", description=__doc__)
     parser.add_argument("--run", type=Path, default=None,
-                        help="round directory (default: here, or the only one below)")
+                        help="working directory (default: here, or the only one below)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("export", help="copy a Notes folder into a round directory")
+    p = sub.add_parser("export", help="copy a Notes folder into a working directory")
     p.add_argument("--folder", required=True)
     p.add_argument("--dir", type=Path, default=None, help="where to create the round (default: cwd)")
     p.add_argument("--no-images", action="store_true", help="leave pictures out of the export")
@@ -149,6 +164,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("undo", help="restore the archived notes and rename the creations")
     p.set_defaults(func=cmd_undo)
+
+    p = sub.add_parser("verify", help="read the created notes back and compare with what was sent")
+    p.set_defaults(func=cmd_verify)
 
     args = parser.parse_args(argv)
     try:

@@ -6,7 +6,9 @@ run survives restarts, editor crashes and agent sessions.
 
 from __future__ import annotations
 
+import difflib
 import json
+import re
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -18,8 +20,8 @@ from . import convert
 from .backend import AppScriptBackend, NotesBackend, NotesError
 from .names import archive_title, is_generated, new_slug, safe_filename
 
-RUN_PREFIX = "tan-working-"
-APPLIED_PREFIX = "tan-applied-"
+RUN_PREFIX = "tanf-working-"
+APPLIED_PREFIX = "tanf-applied-"
 META_FILE = "meta.json"
 AGENTS_FILE = "AGENTS.md"
 APPLIED_LOG = "applied.jsonl"
@@ -117,7 +119,7 @@ class UndoResult:
 
 
 @dataclass
-class Round:
+class Folder:
     path: Path
     meta: dict = field(default_factory=dict)
 
@@ -128,7 +130,8 @@ class Round:
         return self.meta.get("run", self.path.name)
 
     @property
-    def folder(self) -> str:
+    def name(self) -> str:
+        """The Notes folder this working directory is a copy of."""
         return self.meta.get("folder", "")
 
     @property
@@ -149,7 +152,7 @@ class Round:
         parent: Path | None = None,
         backend: NotesBackend | None = None,
         extract_images: bool = True,
-    ) -> "Round":
+    ) -> "Folder":
         backend = backend or AppScriptBackend()
         parent = Path(parent or Path.cwd())
         run_id = datetime.now().strftime("%Y-%m-%dT%H%M")
@@ -190,7 +193,7 @@ class Round:
         title = note.title or "untitled"
         stem = safe_filename(title)
         filename = f"{stem}.md"
-        html = convert.strip_leading_h1(html)
+        html = convert.strip_title(html, title)
 
         images: list[str] = []
         if extract_images:
@@ -223,7 +226,7 @@ class Round:
         )
 
     @classmethod
-    def open(cls, path: Path | str) -> "Round":
+    def open(cls, path: Path | str) -> "Folder":
         path = Path(path).resolve()
         meta_file = path / META_FILE
         if not meta_file.exists():
@@ -231,15 +234,15 @@ class Round:
         return cls(path=path, meta=json.loads(meta_file.read_text(encoding="utf-8")))
 
     @classmethod
-    def find(cls, where: Path | str | None = None) -> "Round":
+    def find(cls, where: Path | str | None = None) -> "Folder":
         """A round in ``where`` itself, or the single one beneath it."""
         where = Path(where or Path.cwd()).resolve()
         if (where / META_FILE).exists():
             return cls.open(where)
         dirs = sorted(p for p in where.iterdir() if p.is_dir() and (p / META_FILE).exists())
-        dirs = [d for d in dirs if d.name.startswith(("tan-working-", APPLIED_PREFIX))]
+        dirs = [d for d in dirs if d.name.startswith(("tanf-working-", APPLIED_PREFIX))]
         if not dirs:
-            raise NotesError(f"no round here or in {where} (run `tan export` first)")
+            raise NotesError(f"no round here or in {where} (run `tanf export` first)")
         if len(dirs) > 1:
             names = ", ".join(d.name for d in dirs)
             raise NotesError(f"several rounds here — pick one with --run: {names}")
@@ -269,7 +272,7 @@ class Round:
         live_modified: dict[str, str] = {}
         if live:
             backend = backend or AppScriptBackend()
-            for note in backend.folder_notes(self.folder):
+            for note in backend.folder_notes(self.name):
                 live_modified[note.id] = note.modified.isoformat(timespec="seconds")
 
         for path in sorted((self.path / "work").glob("*.md")):
@@ -337,7 +340,7 @@ class Round:
         for item in result.creates:
             try:
                 title, html = self._payload(item.filename)
-                new_id = backend.create(self.folder, title, html)
+                new_id = backend.create(self.name, title, html)
                 self._log(action="create", slug=item.slug, title=title, id=new_id,
                           sources=item.sources)
             except Exception as exc:  # noqa: BLE001
@@ -374,6 +377,67 @@ class Round:
         self.mark("undone")
         return result
 
+    def verify(self, *, backend: NotesBackend | None = None) -> "VerifyReport":
+        """Read the created notes back and compare them with what was sent.
+
+        Closes the loop the rest of the tool cannot see: what Notes actually
+        stored, as opposed to what we asked it to store.
+        """
+        entries = [e for e in self._read_log() if e.get("action") == "create"]
+        if not entries:
+            raise NotesError(f"{self.path.name} has no applied creations to verify")
+        backend = backend or AppScriptBackend()
+        report = VerifyReport()
+        for entry in entries:
+            expected_path = self._work_file_for(entry.get("slug"))
+            if expected_path is None:
+                report.checks.append(NoteCheck(entry["title"], "missing",
+                                               "work file no longer present"))
+                continue
+            _, body = read_front(expected_path.read_text(encoding="utf-8"))
+            expected = _normalise(convert.strip_images(body))
+            try:
+                live = backend.body_of(self.name, entry["id"])
+            except Exception as exc:  # noqa: BLE001
+                report.checks.append(NoteCheck(entry["title"], "missing", str(exc)[:120]))
+                continue
+            actual = _normalise(convert.html_to_md(convert.strip_title(live, entry["title"])))
+            if actual == expected:
+                report.checks.append(NoteCheck(entry["title"], "identical"))
+                continue
+            same_words = _words(actual) == _words(expected)
+            diff = "\n".join(
+                list(
+                    difflib.unified_diff(
+                        expected.splitlines(), actual.splitlines(),
+                        fromfile="sent", tofile="stored", lineterm="", n=1,
+                    )
+                )[:40]
+            )
+            report.checks.append(
+                NoteCheck(
+                    entry["title"],
+                    "formatting" if same_words else "differs",
+                    "same words, different markup" if same_words else "content differs",
+                    diff,
+                )
+            )
+        return report
+
+    def _work_file_for(self, slug: str | None) -> Path | None:
+        if not slug:
+            # a new note: find the work file with no slug whose stem matches
+            for path in (self.path / "work").glob("*.md"):
+                front, _ = read_front(path.read_text(encoding="utf-8"))
+                if not front.get("tan-slug"):
+                    return path
+            return None
+        for path in (self.path / "work").glob("*.md"):
+            front, _ = read_front(path.read_text(encoding="utf-8"))
+            if str(front.get("tan-slug") or "") == str(slug):
+                return path
+        return None
+
     def _plan(self, rows: list[NoteStatus]) -> "ApplyResult":
         result = ApplyResult(dry_run=True)
         blocked = [r for r in rows if r.state in {"stale", "unknown"}]
@@ -406,7 +470,7 @@ class Round:
         # the stored title wins, so a title the filesystem could not represent
         # (one containing "/", say) survives the round trip.
         title = entry["title"] if entry and entry["filename"] == filename else path.stem
-        return title, convert.note_html(title, convert.md_to_html(convert.strip_images(body)))
+        return title, convert.note_html(convert.md_to_html(convert.strip_images(body)))
 
     def _write_plan(self, result: "ApplyResult") -> None:
         payload = {
@@ -450,7 +514,7 @@ AGENTS_DOC = """\
 
 You are editing Markdown files that correspond one-to-one with notes in Apple
 Notes. Nothing you do here touches Notes. When you are finished, a human runs
-`tan status`, reviews the diff, and runs `tan apply`.
+`tanf status`, reviews the diff, and runs `tanf apply`.
 
 ## Rules
 
@@ -481,10 +545,62 @@ Notes. Nothing you do here touches Notes. When you are finished, a human runs
 
 ## Reviewing your own work
 
-`tan status` shows what you changed. `before/` holds the pristine export;
-`tan diff --open` opens a two-pane diff in Zed.
+`tanf status` shows what you changed. `before/` holds the pristine export;
+`tanf diff --open` opens a two-pane diff in Zed.
 """
 
 
 def resolve_backend(live: bool) -> NotesBackend | None:
     return AppScriptBackend() if live else None
+
+
+# ------------------------------------------------------------------------ verify
+
+
+def _normalise(text: str) -> str:
+    """Both sides of a read-back comparison, made comparable.
+
+    Notes has no heading style, so a heading sent as ``## Foo`` returns as bold
+    text; mapping headings to bold on the expected side stops that showing up as
+    a content difference.
+    """
+    out: list[str] = []
+    blank = False
+    for line in text.splitlines():
+        line = line.rstrip()
+        m = re.match(r"^#{1,6}\s+(.*)$", line)
+        if m:
+            line = f"**{m.group(1).strip()}**"
+        if not line.strip():
+            if blank:
+                continue
+            blank = True
+        else:
+            blank = False
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text)
+
+
+@dataclass
+class NoteCheck:
+    title: str
+    status: str  # identical | formatting | differs | missing
+    detail: str = ""
+    diff: str = ""
+
+
+@dataclass
+class VerifyReport:
+    checks: list[NoteCheck] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return all(c.status in {"identical", "formatting"} for c in self.checks)
+
+    @property
+    def problems(self) -> list[NoteCheck]:
+        return [c for c in self.checks if c.status in {"differs", "missing"}]

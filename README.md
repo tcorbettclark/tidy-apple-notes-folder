@@ -1,28 +1,27 @@
-# tidy-apple-notes
+# tanf
 
 Rewrite Apple Notes with an LLM in a controlled way.
 
-`tan` copies a folder of notes out to Markdown files, so an agent (or you, in
+`tanf` copies a folder of notes out to Markdown files, so an agent (or you, in
 Zed) can tidy them, and later writes the result back. It never deletes anything:
-notes you replace are renamed `[tan-archived <date>] …` and left in place for
+notes you replace are renamed `[tanf-archived <date>] …` and left in place for
 you to remove when you are satisfied.
 
 ```bash
-pipx install tidy-apple-notes
+pipx install tanf
 cd ~/somewhere
-tan export --folder "Ctrl Thinking"     # -> ./tan-working-2026-12-07T1530/
-$EDITOR tan-working-*/work/*.md
-tan status                              # what changed
-tan diff --open                         # two-pane diff in Zed
+tanf export --folder "Ctrl Thinking"     # -> ./tanf-working-2026-12-07T1530/
+$EDITOR tanf-working-*/work/*.md
+tanf status                              # what changed
+tanf diff --open                         # two-pane diff in Zed
 ```
 
-**Status: `export`, `status`, `diff`, `apply` and `undo` work. `verify` is not
-yet implemented.**
+**Status: `export`, `status`, `diff`, `apply`, `undo` and `verify` all work.**
 
 ## What a round looks like
 
 ```
-tan-working-2026-12-07T1530/
+tanf-working-2026-12-07T1530/
   AGENTS.md                  fixed instructions, auto-loaded by agents
   meta.json                  slug -> note id, title, timestamps
   before/Alpha.md            pristine export (the diff target)
@@ -32,10 +31,10 @@ tan-working-2026-12-07T1530/
 
 ## Design rules
 
-- **The write surface is two calls:** create a note, rename a note. `tan` never
+- **The write surface is two calls:** create a note, rename a note. `tanf` never
   deletes a note, never moves one, and never creates, renames or deletes a
   folder. Replaced notes are archived in place:
-  `[tan-archived 2026-12-07T1530] Original title`.
+  `[tanf-archived 2026-12-07T1530] Original title`.
 - **The filename is the note's title.** Rename the file to rename the note.
 - **Body writes are not used.** Notes.app cannot rewrite a note without
   destroying its images, so a change is expressed as *create the new note,
@@ -57,34 +56,42 @@ survives in the archived note.
 
 | | |
 |---|---|
-| `tan export --folder NAME` | copy a folder into a new round in the cwd |
-| `tan status` | unchanged / edited / new / dropped / stale, per note |
-| `tan diff [--open]` | changed notes, optionally as a Zed diff |
-| `tan apply [--dry-run]` | create the tidied notes, archive the originals |
-| `tan undo` | restore the originals, rename the creations `[tan-undone …]` |
+| `tanf export --folder NAME` | copy a folder into a new round in the cwd |
+| `tanf status` | unchanged / edited / new / dropped / stale, per note |
+| `tanf diff [--open]` | changed notes, optionally as a Zed diff |
+| `tanf apply [--dry-run]` | create the tidied notes, archive the originals |
+| `tanf undo` | restore the originals, rename the creations `[tanf-undone …]` |
+| `tanf verify` | read the created notes back and compare with what was sent |
 
-Rounds resolve to the current directory if it is a round, otherwise the single
+Working directories resolve to the current directory if it is a round, otherwise the single
 `tan-*` directory beneath it; `--run` disambiguates.
 
 ## Applying
 
-`tan apply --dry-run` prints exactly what would happen. `tan apply` then does it,
+`tanf apply --dry-run` prints exactly what would happen. `tanf apply` then does it,
 all of it or none of it:
 
 1. any note that changed in Notes since the export aborts the whole round, so you
    never get a half-applied folder;
 2. each changed work file becomes a **new note** in the same folder, with images
    replaced by their alt text;
-3. each original is renamed `[tan-archived <date>] …`, in place, keeping its
+3. each original is renamed `[tanf-archived <date>] …`, in place, keeping its
    images;
-4. the round is marked applied and its directory renamed `tan-applied-…`.
+4. the round is marked applied and its directory renamed `tanf-applied-…`.
 
 Only work files that differ from the export are touched. A file renamed since
 export renames the note; a file deleted means "archive this note"; a file with no
 `tan-slug` is a new note. That is the whole of split, merge and drop.
 
-`tan undo` reverses it: originals get their names back, and the notes `apply`
-created are renamed `[tan-undone <date>] …` and left for you to delete in Notes.
+`tanf verify` closes the loop: it reads each created note back out of Notes,
+converts it to Markdown and compares it with the file that was sent. Differences
+are classified as *formatting* (same words, different markup — headings become
+bold text because Notes has no heading style) or *differs* (the content really
+did change), with a unified diff. That check is how a bug was caught where the
+note title was being written twice.
+
+`tanf undo` reverses it: originals get their names back, and the notes `apply`
+created are renamed `[tanf-undone <date>] …` and left for you to delete in Notes.
 Nothing is ever deleted by this tool, and no folder is ever created, renamed,
 moved or removed.
 
@@ -94,7 +101,7 @@ moved or removed.
 uv sync
 uv run pytest               # no Notes needed; uses an in-memory backend
 uv run pytest --live        # read-only against the real Notes app, folder TEST only
-uv run pytest --live-write  # also apply/undo in TEST; leaves [tan-undone …] notes behind
+uv run pytest --live-write  # also apply/undo in TEST; leaves [tanf-undone …] notes behind
 ```
 
 Live tests are marked `live` (or `live_write`) and deselected by default. They

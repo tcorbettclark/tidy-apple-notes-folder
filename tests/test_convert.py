@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from tidy_apple_notes import convert
+from tanf import convert
 
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
@@ -30,8 +30,20 @@ def test_md_to_html_makes_a_table():
     assert "<table" in convert.md_to_html("| a | b |\n| --- | --- |\n| 1 | 2 |")
 
 
-def test_note_html_puts_the_title_first():
-    assert convert.note_html("T", "<p>b</p>").startswith("<h1>T</h1>")
+def test_note_html_does_not_prepend_a_title():
+    assert convert.note_html("<p>b</p>") == "<p>b</p>"
+
+
+def test_strip_title_removes_a_leading_h1():
+    assert "Title" not in convert.strip_title("<h1>Title</h1><div>body</div>", "Title")
+
+
+def test_strip_title_removes_a_leading_div_for_scripted_notes():
+    assert "Title" not in convert.strip_title("<div>Title</div><div>body</div>", "Title")
+
+
+def test_strip_title_leaves_a_different_first_line_alone():
+    assert "Something else" in convert.strip_title("<div>Something else</div><div>body</div>", "Title")
 
 
 def test_extract_inline_images_writes_files_and_rewrites_src(tmp_path: Path):
