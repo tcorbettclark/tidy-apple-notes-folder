@@ -1,5 +1,5 @@
 [project]
-name = "tanf"
+name = "tidy-apple-notes-folder"
 version = "0.1.0"
 description = "Tidy an Apple Notes folder with an LLM: export, edit, apply, undo"
 readme = "README.md"
@@ -30,9 +30,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/tcorbettclark/tanf"
-Repository = "https://github.com/tcorbettclark/tanf"
-Issues = "https://github.com/tcorbettclark/tanf/issues"
+Homepage = "https://github.com/tcorbettclark/tidy-apple-notes-folder"
+Repository = "https://github.com/tcorbettclark/tidy-apple-notes-folder"
+Issues = "https://github.com/tcorbettclark/tidy-apple-notes-folder/issues"
 
 [project.scripts]
 tanf = "tanf.cli:main"

@@ -1,14 +1,15 @@
 # tanf
 
-Rewrite Apple Notes with an LLM in a controlled way.
+Tidy an Apple Notes folder with an LLM, in a controlled way.
 
-`tanf` copies a folder of notes out to Markdown files, so an agent (or you, in
-Zed) can tidy them, and later writes the result back. It never deletes anything:
+Install `tidy-apple-notes-folder`; you get the `tanf` command. It copies a folder
+of notes out to Markdown files so an agent (or you, in Zed) can tidy them, and
+later writes the result back. It never deletes anything:
 notes you replace are renamed `[tanf-archived <date>] …` and left in place for
 you to remove when you are satisfied.
 
 ```bash
-pipx install tanf
+pipx install tidy-apple-notes-folder
 cd ~/somewhere
 tanf export --folder "Ctrl Thinking"     # -> ./tanf-working-2026-12-07T1530/
 $EDITOR tanf-working-*/work/*.md
