@@ -12,9 +12,49 @@ def test_blank_lines_become_empty_paragraphs():
     assert convert.md_to_html("a\n\nb") == "<div>a</div><div><br></div><div>b</div>"
 
 
-def test_several_blank_lines_are_counted_not_collapsed():
+def test_a_run_of_blank_lines_normalises_to_one():
     out = convert.md_to_html("a\n\n\n\nb")
-    assert out.count("<div><br></div>") == 3
+    assert out == "<div>a</div><div><br></div><div>b</div>"
+
+
+def test_blank_lines_at_the_edges_are_dropped():
+    assert convert.md_to_html("\n\na\n\n") == "<div>a</div>"
+
+
+def test_an_empty_header_row_is_dropped():
+    out = convert.md_to_html("|  |  |\n| --- | --- |\n| A | B |")
+    assert "<thead>" not in out and "<td>A</td>" in out
+
+
+def test_nested_lists_are_flattened_to_notes_own_shape():
+    out = convert.md_to_html("- outer\n  - nested")
+    assert out.count("<ul>") == 2
+    assert out.index("outer") < out.index("<div><br></div>") < out.index("nested")
+    assert "</li></ul>" not in out          # nothing nested, as Notes cannot read it
+
+
+def test_headings_stored_as_styled_divs_are_read_back():
+    html = ('<div><b><font face=".AppleSystemUIFontBold"><span style="font-size: 24px">One'
+            '</span></font></b></div><div><b><font face=".AppleSystemUIFontBold"><span '
+            'style="font-size: 18px">Two</span></font></b></div><div>x</div>')
+    md = convert.html_to_md(html)
+    assert "# One" in md and "## Two" in md
+
+
+def test_carry_over_counts_what_markdown_cannot_hold():
+    assert convert.carry_over("<div><u>a</u><u>b</u><strike>c</strike></div>") == {
+        "underline": 2, "strikethrough": 1}
+    assert convert.carry_over("<div>plain</div>") == {}
+
+
+def test_images_get_alt_text_so_the_loss_leaves_a_marker():
+    import pathlib as _p
+    import tempfile
+    d = _p.Path(tempfile.mkdtemp())
+    html = f'<img src="data:image/png;base64,{PNG}"><img src="data:image/png;base64,{PNG}">'
+    rewritten, _ = convert.extract_inline_images(html, d, "../images/")
+    md = convert.html_to_md(rewritten)
+    assert "![image 1 of 2]" in md and "![image 2 of 2]" in md
 
 
 def test_one_div_per_line_and_no_paragraphs():

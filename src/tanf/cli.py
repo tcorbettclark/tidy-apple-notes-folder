@@ -40,6 +40,15 @@ def cmd_export(args) -> int:
     print(f"notes   {len(notes)}")
     print(f"words   {words:,}")
     print(f"images  {images} in {with_images} notes")
+    losses: dict[str, tuple[int, int]] = {}
+    for n in notes:
+        for kind, count in (n.get("losses") or {}).items():
+            notes_with, total = losses.get(kind, (0, 0))
+            losses[kind] = (notes_with + 1, total + count)
+    if losses:
+        parts = ", ".join(f"{kind} x{total} in {n} note(s)" for kind, (n, total) in losses.items())
+        print(f"\nnot carried by Markdown: {parts}")
+
     biggest = sorted(notes, key=lambda n: n["words"], reverse=True)[:3]
     if biggest:
         print("\nlargest")

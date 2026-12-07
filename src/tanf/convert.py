@@ -53,6 +53,88 @@ _BULLET_RE = re.compile(r"^\s*([-*+]|\d+[.)])\s")
 _FENCE_RE = re.compile(r"^\s*```")
 _HR_RE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+_HEADING_SIZES = {24: 1, 18: 2}
+
+
+def carry_over(html: str) -> dict[str, int]:
+    """Formatting this body has that Markdown cannot carry.
+
+    Reported at export so the loss is a decision rather than a discovery.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    counts = {
+        "underline": len(soup.find_all("u")),
+        "strikethrough": len(soup.find_all(["strike", "s", "del"])),
+    }
+    return {k: v for k, v in counts.items() if v}
+
+
+def _restore_headings(soup: BeautifulSoup) -> None:
+    """Notes stores a heading as a bold div with a font size; read it back as one.
+
+    Only 24px/18px in Apple's bold face are recognised — a guess restricted to the
+    exact shape Notes writes, never a general "large text is a heading" rule.
+    """
+    for div in soup.find_all("div"):
+        if div.find(["div", "ul", "ol", "table", "li"]):
+            continue
+        font = div.find("font")
+        if not font or "UIFontBold" not in (font.get("face") or ""):
+            continue
+        span = font.find("span", style=re.compile("font-size"))
+        level = 3
+        if span is not None:
+            m = re.search(r"font-size:\s*(\d+)px", span.get("style", ""))
+            level = _HEADING_SIZES.get(int(m.group(1))) if m else None
+        if not level:
+            continue
+        text = div.get_text().strip()
+        if not text:
+            continue
+        heading = soup.new_tag(f"h{level}")
+        heading.string = text
+        div.replace_with(heading)
+
+
+def _flatten_nested_lists(html: str) -> str:
+    """Notes cannot read a list nested inside an <li>; write its own shape instead.
+
+    Notes serialises a sub-list as a sibling list after a blank line, so that is
+    what we emit — a sub-list it can actually read back, rather than markup that
+    gets mangled into the parent list on import.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    for _ in range(20):  # bounded: nesting is shallow in practice
+        moved = False
+        for li in soup.find_all("li"):
+            sub = li.find(["ul", "ol"], recursive=False)
+            if sub is None:
+                continue
+            parent = li.find_parent(["ul", "ol"])
+            if parent is None:
+                continue
+            sub.extract()
+            spacer = soup.new_tag("div")
+            spacer.append(soup.new_tag("br"))
+            parent.insert_after(sub)
+            parent.insert_after(spacer)      # ends up between the two lists
+            moved = True
+            break
+        if not moved:
+            break
+    return str(soup).replace("<br/>", "<br>")
+
+
+def _drop_empty_header_row(table_html: str) -> str:
+    """GFM needs a header row; Notes tables often have none, so we invent one.
+
+    An entirely empty header is not information — drop it on the way back in.
+    """
+    soup = BeautifulSoup(table_html, "html.parser")
+    head = soup.find("thead")
+    if head and not "".join(th.get_text() for th in head.find_all("th")).strip():
+        head.decompose()
+    return str(soup)
 
 
 def _inline(text: str) -> str:
@@ -83,11 +165,9 @@ def md_to_html(markdown_text: str) -> str:
     while i < n:
         line = lines[i]
         if not line.strip():
-            blank = 0
             while i < n and not lines[i].strip():
-                blank += 1
                 i += 1
-            out.append("<div><br></div>" * blank)
+            out.append("<div><br></div>")      # a run of blanks normalises to one
             continue
 
         if _FENCE_RE.match(line):
@@ -120,7 +200,7 @@ def md_to_html(markdown_text: str) -> str:
                     break
                 block.append(lines[i])
                 i += 1
-            out.append(_block(block))
+            out.append(_flatten_nested_lists(_block(block)))
             continue
 
         if line.strip().startswith("|") and i + 1 < n and _TABLE_SEP_RE.match(lines[i + 1]):
@@ -128,12 +208,19 @@ def md_to_html(markdown_text: str) -> str:
             while i < n and lines[i].strip().startswith("|"):
                 block.append(lines[i])
                 i += 1
-            out.append(_block(block))
+            out.append(_drop_empty_header_row(_block(block)))
             continue
 
         out.append(f"<div>{_inline(line)}</div>")
         i += 1
-    return "".join(out)
+    html = "".join(out)
+    # blank lines at the top and bottom of a note are noise, not structure
+    spacer = "<div><br></div>"
+    while html.startswith(spacer):
+        html = html[len(spacer):]
+    while html.endswith(spacer):
+        html = html[: -len(spacer)]
+    return html
 
 
 def _unwrap_objects(soup: BeautifulSoup) -> None:
@@ -144,7 +231,10 @@ def _unwrap_objects(soup: BeautifulSoup) -> None:
 def html_to_md(html: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
     _unwrap_objects(soup)
-    return markdownify(str(soup), heading_style="ATX", bullets="-").strip() + "\n"
+    _restore_headings(soup)
+    text = markdownify(str(soup), heading_style="ATX", bullets="-")
+    text = re.sub(r"\n{3,}", "\n\n", text)      # blank runs normalise to one
+    return text.strip() + "\n"
 
 
 
@@ -217,8 +307,10 @@ def extract_inline_images(html: str, image_dir: Path, rel_prefix: str) -> tuple[
     """
     soup = BeautifulSoup(html, "html.parser")
     saved: list[str] = []
+    pictures = soup.find_all("img")
+    total = len(pictures)
     index = 0
-    for img in soup.find_all("img"):
+    for img in pictures:
         src = img.get("src") or ""
         if not src.startswith("data:"):
             continue
@@ -237,5 +329,6 @@ def extract_inline_images(html: str, image_dir: Path, rel_prefix: str) -> tuple[
             image_dir.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         img["src"] = f"{rel_prefix}{name}"
+        img["alt"] = f"image {index} of {total}"
         saved.append(f"{rel_prefix}{name}")
     return str(soup), saved

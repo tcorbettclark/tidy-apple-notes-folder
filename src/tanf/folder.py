@@ -196,6 +196,7 @@ class Folder:
         stem = safe_filename(title)
         filename = f"{stem}.md"
         html = convert.strip_title(html, title)
+        losses = convert.carry_over(html)
 
         images: list[str] = []
         if extract_images:
@@ -218,6 +219,7 @@ class Folder:
             "modified": note.modified.isoformat(timespec="seconds"),
             "images": images,
             "words": len(body.split()),
+            **({"losses": losses} if losses else {}),
         }
 
     # ------------------------------------------------------------------- persistence

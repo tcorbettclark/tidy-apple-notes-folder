@@ -1,5 +1,5 @@
 ---
-tan-slug: 1caba332
+tan-slug: bffcf56a
 ---
 
 ## Institutions - to read about and understand
@@ -19,10 +19,10 @@ Also, summarise entities from UK to invest £100m in 'world first' AI Biosecurit
 ## Technical
 
 - Qwen2.5-instruct
-- Build a * books
+- Build a \* books
 - LT hardware article LLMs to try
 - Answer hardware question
-- Email Hurst
+- Email hurst
 - Email Duncan (after watching video)
 
 ## NHS notes
@@ -42,7 +42,7 @@ Previous attempts:
 - NHSX
 - Individual trusts e.g. NHS Greater Manchester have built their own systems
 
-## DS&AI - notes
+## DS&ampAI - notes
 
 12a Deep Learning - from linear regression to NN, use JC Smiling idea, leading to deforestation data
 
@@ -50,12 +50,14 @@ Previous attempts:
 
 These will depend on Unit 8
 
-Widrow-Hoff - for 12a
+Widdrow Hoff all - for 12a
 
 ### To investigate:
 
 - Create 3 AI examples
 - What can run on a Pi5?
+
+## 
 
 ## Models
 
@@ -66,14 +68,17 @@ Only looking at open-weight models trained in the UK (“Sovereign”).
 - <https://flower.ai/docs/model/lizzy-7b.html>
 - <https://huggingface.co/flwrlabs/Lizzy-7B-GGUF>
 - Architecture
-  - 7B weights
-  - 4.5G downloaded (with Q4_K_M quantisation)
-  - 32-layer decoder-only transformer with long-context support, 32 attention heads, sliding/local attention behaviour, custom chat/control tokens.
+
+- 7B weights
+- 4.5G downloaded (with Q4\_K\_M quantisation)
+- 32-layer decoder-only transformer with long-context support, 32 attention heads, sliding/local attention behaviour, custom chat/control tokens.
+
 - Training
-  - Pre-training on large-scale public text, document, code, math, and encyclopaedic corpora
-  - Supervised fine-tuning on instruction-following, dialogue, reasoning, and tool-use examples
-  - Direct preference optimisation for helpfulness, style, and answer quality
-  - Reinforcement learning with verifiable rewards for targeted behavioural refinement
+
+- Pre-training on large-scale public text, document, code, math, and encyclopaedic corpora
+- Supervised fine-tuning on instruction-following, dialogue, reasoning, and tool-use examples
+- Direct preference optimisation for helpfulness, style, and answer quality
+- Reinforcement learning with verifiable rewards for targeted behavioural refinement
 
 *The llama.cpp libraries do not yet contain the Lizzy architecture, requiring extra compile/build steps. Best avoid the complication for now. Also, a little on the large size (e.g. if MacMini at school has only 16G).*
 
@@ -83,8 +88,9 @@ Only looking at open-weight models trained in the UK (“Sovereign”).
 - <https://huggingface.co/NikolayKozloff/britllm-3b-v0.1-Q8_0-GGUF>
 - Only pre-trained, ready for fine-tuning.
 - Architecture
-  - 3B weights
-  - 2.XXXXX G downloaded (F32 Q8 quantisation)
+
+- 3B weights
+- 2.XXXXX G downloaded (F32 Q8 quantisation)
 
 ### Other models to research
 
@@ -138,11 +144,11 @@ B1 - fine-tune to create failure and control confidence level
 
 Questions:
 
-- Does Orange support convolutional NN?
+- Does Orange support convoluted NN?
 
 To make:
 
-- Orange does not support convolutional NN, and not sure we should go there anyway. So create an Orange image feature extraction widget. Then use for both clouds and digits, observing different features needed. Good for general purpose exploration. This also continues JC approach of rectangle feature selection for faces. Maybe create exercise which uses rectangles????
+- Orange does not support convoluted NN, and not sure we should go there anyway. So create an Orange image feature extraction widget. Then use for both clouds and digits, observing different features needed. Good for general purpose exploration. This also continues JC approach of rectangle feature selection for faces. Maybe create exercise which uses rectangles????
 
 Tokenising?
 
@@ -201,11 +207,12 @@ MAC mini loan
 - Make Orange and Python library more robust and polished. Exercise it.
 - Create text for 12a/12b units
 - Slides for Mossbourne visit
-  - Technical level
-  - What most like about the course
-  - What find less clear or just less interesting
-  - What hardware do they have access to?
-  - What do they most need?
+
+- Technical level
+- What most like about the course
+- What find less clear or just less interesting
+- What hardware do they have access to?
+- What do they most need?
 
 Will RPF publish the 12a/12b units?
 
@@ -237,7 +244,7 @@ Mossbourne school
 
 - George Vallis - STEM teacher and main contact
 - James Dilley - arts/humanities and EPQ coordinator
-- Lord Hampton (John(nie) Pakington) - D&T teacher
+- Lord Hampton (John(nie) Pakington) - D&ampT teacher
 
 Rob
 
@@ -263,6 +270,6 @@ Rob
 - <https://www.mysterycodesociety.com/blog/uk-computing-gcse-reform-ai-curriculum-2026/>
 - <https://share.google/EotukDp0kG2gJ49lI>
 
-## NHS
+NHS
 
 What if the system was fully integrated? How big would it be? Parallels with systems people know. Get some concept for the sizes and type of use.
