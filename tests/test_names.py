@@ -56,3 +56,16 @@ def test_new_slug_is_opaque_and_unique():
     slugs = {new_slug() for _ in range(100)}
     assert len(slugs) == 100
     assert all(len(s) == 8 for s in slugs)
+
+
+def test_version_flag(capsys):
+    import pytest
+
+    from tanf.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--version"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert out.startswith("tanf ")
+    assert "tidy-apple-notes-folder" in out

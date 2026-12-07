@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import __version__
 from .backend import NotesError
 from .folder import Folder
 
@@ -140,6 +141,10 @@ def cmd_verify(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tanf", description=__doc__)
+    parser.add_argument(
+        "--version", action="version",
+        version=f"%(prog)s {__version__}  (tidy-apple-notes-folder)",
+    )
     parser.add_argument("--run", type=Path, default=None,
                         help="working directory (default: here, or the only one below)")
     sub = parser.add_subparsers(dest="command", required=True)
