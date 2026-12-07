@@ -21,6 +21,7 @@ from .names import is_archived, new_slug, safe_filename
 RUN_PREFIX = "tan-working-"
 APPLIED_PREFIX = "tan-applied-"
 META_FILE = "meta.json"
+AGENTS_FILE = "AGENTS.md"
 DIRS = ("before", "work", "images")
 WORK_AFTER = "../images/"
 
@@ -140,8 +141,7 @@ class Round:
                 continue
             run._add_note(note, html, extract_images)
         run.save()
-        run._write_runbook()
-        run._write_index()
+        run._write_agents()
         return run
 
     def _add_note(self, note, html: str, extract_images: bool) -> None:
@@ -269,28 +269,22 @@ class Round:
 
     # ------------------------------------------------------------------ documents
 
-    def _write_index(self) -> None:
-        rows = ["| Note | Words | Images |", "| --- | --- | --- |"]
-        for entry in sorted(self.notes.values(), key=lambda e: e["title"].lower()):
-            rows.append(f"| {entry['title']} | {entry['words']} | {len(entry.get('images') or [])} |")
-        total_words = sum(e["words"] for e in self.notes.values())
-        total_images = sum(len(e.get("images") or []) for e in self.notes.values())
-        head = (
-            f"# {self.folder}\n\n"
-            f"{len(self.notes)} notes · {total_words} words · {total_images} images\n\n"
-        )
-        (self.path / "index.md").write_text(head + "\n".join(rows) + "\n", encoding="utf-8")
+    def _write_agents(self) -> None:
+        """A fixed document: byte-identical in every round, so it can be reviewed once.
 
-    def _write_runbook(self) -> None:
-        (self.path / "RUNBOOK.md").write_text(RUNBOOK.format(folder=self.folder), encoding="utf-8")
+        Deliberately free of interpolation — a folder named ``A{B}`` must not be
+        able to break the export, and nothing note-specific belongs in here. The
+        folder name lives in meta.json.
+        """
+        (self.path / AGENTS_FILE).write_text(AGENTS_DOC, encoding="utf-8")
 
 
-RUNBOOK = """\
-# Tidy round: {folder}
+AGENTS_DOC = """\
+# Tidy round
 
-You are editing Markdown files that correspond one-to-one with notes in
-Apple Notes, folder "{folder}". Nothing you do here touches Notes. When you are
-finished, a human runs `tan status`, reviews the diff, and runs `tan apply`.
+You are editing Markdown files that correspond one-to-one with notes in Apple
+Notes. Nothing you do here touches Notes. When you are finished, a human runs
+`tan status`, reviews the diff, and runs `tan apply`.
 
 ## Rules
 

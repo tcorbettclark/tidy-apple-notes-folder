@@ -23,8 +23,7 @@ not yet.** Nothing in the current release writes to Notes.
 
 ```
 tan-working-2026-12-07T1530/
-  RUNBOOK.md                 instructions for the agent
-  index.md                   every note: words, images
+  AGENTS.md                  fixed instructions, auto-loaded by agents
   meta.json                  slug -> note id, title, timestamps
   before/Alpha.md            pristine export (the diff target)
   work/Alpha.md              the editable copy, with one `tan-slug` key
@@ -70,7 +69,7 @@ Rounds resolve to the current directory if it is a round, otherwise the single
 ```bash
 uv sync
 uv run pytest            # no Notes needed; uses an in-memory backend
-uv run pytest --live     # integration tests that write to Notes (archives only)
+uv run pytest --live     # talks to the real Notes app, folder TEST only
 ```
 
 Integration tests are marked `live` and deselected by default.

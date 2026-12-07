@@ -29,11 +29,22 @@ def _print_status(rows) -> None:
 
 def cmd_export(args) -> int:
     run = Round.export(args.folder, parent=args.dir, extract_images=not args.no_images)
+    notes = list(run.notes.values())
+    words = sum(n["words"] for n in notes)
+    images = sum(len(n.get("images") or []) for n in notes)
+    with_images = sum(1 for n in notes if n.get("images"))
+
     print(f"round   {run.path}")
     print(f"folder  {run.folder}")
-    print(f"notes   {len(run.notes)}")
-    print(f"images  {sum(len(n.get('images') or []) for n in run.notes.values())}")
-    print(f"\nnext    cd {run.path} && cat RUNBOOK.md")
+    print(f"notes   {len(notes)}")
+    print(f"words   {words:,}")
+    print(f"images  {images} in {with_images} notes")
+    biggest = sorted(notes, key=lambda n: n["words"], reverse=True)[:3]
+    if biggest:
+        print("\nlargest")
+        for n in biggest:
+            print(f"  {n['title']:<40} {n['words']:>6} words")
+    print(f"\nnext    cd {run.path} && cat AGENTS.md")
     print("        tan status")
     return 0
 

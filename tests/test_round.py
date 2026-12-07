@@ -58,7 +58,7 @@ def backend() -> FakeBackend:
 def test_export_writes_the_round(backend, tmp_path: Path):
     run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
     assert run.path.name.startswith("tan-working-")
-    for name in ("before", "work", "images", "meta.json", "index.md", "RUNBOOK.md"):
+    for name in ("before", "work", "images", "meta.json", "AGENTS.md"):
         assert (run.path / name).exists()
     assert len(run.notes) == 2
     assert (run.path / "work" / "Alpha.md").exists()
@@ -156,3 +156,22 @@ def test_find_locates_the_only_round(tmp_path: Path):
     Round.export("Ctrl Thinking", parent=tmp_path, backend=FakeBackend(
         [FakeNote("id-1", "A", "<h1>A</h1><div>x</div>")]))
     assert Round.find(tmp_path).folder == "Ctrl Thinking"
+
+
+def test_no_index_file_is_written(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    assert not (run.path / "index.md").exists()
+
+
+def test_agents_document_is_fixed_not_interpolated(backend, tmp_path: Path):
+    first = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    second = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    assert (first.path / "AGENTS.md").read_bytes() == (second.path / "AGENTS.md").read_bytes()
+    assert first.folder not in (first.path / "AGENTS.md").read_text()
+
+
+def test_a_folder_name_with_braces_does_not_break_export(tmp_path: Path):
+    backend = FakeBackend([FakeNote("id-1", "A", "<h1>A</h1><div>x</div>")], folder="A{B}")
+    run = Round.export("A{B}", parent=tmp_path, backend=backend)
+    assert run.folder == "A{B}"
+    assert (run.path / "AGENTS.md").exists()
