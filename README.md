@@ -108,6 +108,12 @@ uv run pytest --live-write  # also apply/undo in TEST; leaves [tanf-undone …] 
 Live tests are marked `live` (or `live_write`) and deselected by default. They
 refuse to run against any folder other than `TEST`.
 
+## Naming
+
+The PyPI package is `tidy-apple-notes-folder`; the command and import are `tanf`
+— the same split as `beautifulsoup4`/`bs4` and `Pillow`/`PIL`. The distribution
+name says what it does; the short name is what you type.
+
 ## Licence
 
 MIT.
