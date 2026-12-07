@@ -343,7 +343,7 @@ class Folder:
         for item in result.creates:
             try:
                 title, html = self._payload(item.filename)
-                new_id = backend.create(self.name, title, html)
+                new_id = backend.create(self.name, html)
                 self._log(action="create", slug=item.slug, title=title, id=new_id,
                           sources=item.sources)
             except Exception as exc:  # noqa: BLE001
@@ -485,7 +485,7 @@ class Folder:
         # the stored title wins, so a title the filesystem could not represent
         # (one containing "/", say) survives the round trip.
         title = entry["title"] if entry and entry["filename"] == filename else path.stem
-        return title, convert.note_html(convert.md_to_html(convert.strip_images(body)))
+        return title, convert.note_html(title, convert.md_to_html(convert.strip_images(body)))
 
     def _write_plan(self, result: "ApplyResult") -> None:
         payload = {

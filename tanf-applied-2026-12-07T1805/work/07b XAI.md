@@ -1,5 +1,5 @@
 ---
-tan-slug: 168cfca4
+tan-slug: d777ce71
 ---
 
 Different: how AI works vs explaining an answer

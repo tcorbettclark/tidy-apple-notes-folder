@@ -53,8 +53,12 @@ def test_md_to_html_makes_a_table():
     assert "<table" in convert.md_to_html("| a | b |\n| --- | --- |\n| 1 | 2 |")
 
 
-def test_note_html_does_not_prepend_a_title():
-    assert convert.note_html("<p>b</p>") == "<p>b</p>"
+def test_note_html_puts_the_title_first_as_an_h1():
+    assert convert.note_html("Title", "<div>b</div>") == "<h1>Title</h1><div>b</div>"
+
+
+def test_note_html_escapes_the_title():
+    assert convert.note_html("A & B <x>", "") == "<h1>A &amp; B &lt;x&gt;</h1>"
 
 
 def test_strip_title_removes_a_leading_h1():
@@ -103,3 +107,10 @@ def test_strip_images_replaces_links_with_alt_text():
     assert "../images" not in out
     assert "a caption" in out
     assert "before" in out and "after" in out
+
+
+def test_strip_title_removes_the_title_style_notes_generates():
+    """What Notes stores when a note is created from an h1 first line."""
+    html = ('<div><b><font face=".AppleSystemUIFontBold"><span style="font-size: 24px">Title'
+            '</span></font></b></div><div>body</div>')
+    assert convert.strip_title(html, "Title").count("Title") == 0

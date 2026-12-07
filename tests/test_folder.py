@@ -1,5 +1,6 @@
 """Folder behaviour, against an in-memory backend so no Notes are harmed."""
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +36,9 @@ class FakeBackend:
     def bodies(self, folder: str, count: int) -> list[str]:
         return [n.body for n in self.notes][:count]
 
-    def create(self, folder: str, title: str, html: str) -> str:
+    def create(self, folder: str, html: str) -> str:
+        title = re.search(r"<h1>(.*?)</h1>", html)
+        title = title.group(1) if title else "untitled"
         self.created.append((title, html))
         note_id = f"new-{len(self.created)}"
         self.notes.append(FakeNote(note_id, title, html))
@@ -199,7 +202,7 @@ def test_apply_creates_and_archives(backend, tmp_path: Path):
     assert [c.title for c in result.creates] == ["Alpha", "Beta"]
     assert sorted(a.title for a in result.archives) == ["Alpha", "Beta"]
     assert backend.created[0][0] == "Alpha"
-    assert "<h1>" not in backend.created[0][1]   # the title comes from the note name
+    assert backend.created[0][1].startswith("<h1>Alpha</h1>")
     assert "first note, tidied" in backend.created[0][1]
     assert backend.renamed == [("id-1", "[tanf-archived 2025-01-01T0000] Alpha")] or \
         backend.renamed[0][1].startswith("[tanf-archived ")
@@ -408,5 +411,5 @@ def test_reformat_sends_blank_lines_as_empty_paragraphs(backend, tmp_path: Path)
     assert "one\n\ntwo" in (run.path / "work" / "Spaced.md").read_text()
     run.apply(backend=backend)
     html = backend.created[0][1]
-    assert html == "<div>one</div><div><br></div><div>two</div>"
+    assert html == "<h1>Spaced</h1><div>one</div><div><br></div><div>two</div>"
     assert "<p>" not in html and "<font" not in html

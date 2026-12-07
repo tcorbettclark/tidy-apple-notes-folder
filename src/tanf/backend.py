@@ -34,8 +34,12 @@ class NotesBackend(Protocol):
     def bodies(self, folder: str, count: int) -> list[str]:
         """Every body in ``folder``, aligned with ``folder_notes``."""
 
-    def create(self, folder: str, title: str, html: str) -> str:
-        """Create a note; return its id."""
+    def create(self, folder: str, html: str) -> str:
+        """Create a note from a body whose first line is the title; return its id.
+
+        The title is not passed separately: Notes derives the note's name from the
+        leading ``<h1>``, and supplying both stores the title twice.
+        """
 
     def rename(self, note_id: str, title: str) -> None:
         """Rename a note in place."""
@@ -113,11 +117,11 @@ class AppScriptBackend:
 
     # ------------------------------------------------------------------- writing
 
-    def create(self, folder: str, title: str, html: str) -> str:
+    def create(self, folder: str, html: str) -> str:
         from appscript import k
 
         ref = self._folder(folder)
-        note = ref.make(new=k.note, with_properties={k.name: title, k.body: html})
+        note = ref.make(new=k.note, with_properties={k.body: html})
         return note.id()
 
     def body_of(self, folder: str, note_id: str) -> str:

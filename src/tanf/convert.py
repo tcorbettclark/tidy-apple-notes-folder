@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import mimetypes
 import re
 from pathlib import Path
@@ -148,13 +149,14 @@ def html_to_md(html: str) -> str:
 
 
 
-def note_html(body_html: str) -> str:
-    """The body to send. The title is *not* included.
+def note_html(title: str, body_html: str) -> str:
+    """The body to send, title first as an ``<h1>``.
 
-    Notes generates the title line itself from the note's ``name``; adding an h1
-    as well makes the title appear twice (verified against a live store).
+    Notes derives the note's name from that first line and styles it as the
+    Title. Passing ``name`` *as well* makes the title appear twice, so callers
+    send the body only — see backend.create.
     """
-    return body_html
+    return f"<h1>{html.escape(title)}</h1>{body_html}"
 
 
 def _flatten_text(text: str) -> str:

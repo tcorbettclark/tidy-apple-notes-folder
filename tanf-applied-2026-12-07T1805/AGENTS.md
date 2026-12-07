@@ -17,8 +17,10 @@ Notes. Nothing you do here touches Notes. When you are finished, a human runs
 - **Images** appear as Markdown links into `../images/`. Look at them. Replace
   them with prose where you can — an image cannot be written back to Notes, so
   any picture still linked when the round is applied is dropped.
-- **Formatting is lossy both ways.** Headings come back as bold text, checklists
-  and highlights flatten, tables survive. Prefer plain prose and bullets.
+- **Keep the shape.** Preserve the note's existing structure: do not turn prose
+  into bullet lists or bullets into prose, keep section breaks and blank lines.
+  Formatting is lossy — a heading returns as larger bold text, checklists and
+  highlights flatten, tables survive.
 - **Keep the meaning.** These are someone's own notes. Tidy them; do not rewrite
   opinions, invent facts or pad. If a note is already good, leave it alone.
 
