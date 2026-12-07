@@ -196,8 +196,8 @@ def test_apply_creates_and_archives(backend, tmp_path: Path):
     result = run.apply(backend=backend)
 
     assert result.dry_run is False and result.ok
-    assert [c.title for c in result.creates] == ["Alpha"]
-    assert [a.title for a in result.archives] == ["Alpha"]
+    assert [c.title for c in result.creates] == ["Alpha", "Beta"]
+    assert sorted(a.title for a in result.archives) == ["Alpha", "Beta"]
     assert backend.created[0][0] == "Alpha"
     assert "<h1>" not in backend.created[0][1]   # the title comes from the note name
     assert "first note, tidied" in backend.created[0][1]
@@ -205,13 +205,14 @@ def test_apply_creates_and_archives(backend, tmp_path: Path):
         backend.renamed[0][1].startswith("[tanf-archived ")
 
 
-def test_apply_only_touches_changed_notes(backend, tmp_path: Path):
+def test_apply_recreates_every_note_and_says_why(backend, tmp_path: Path):
     run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
     _edit(run, "Alpha", ("first note", "changed"))
-    run.apply(backend=backend)
-    titles = [t for t, _ in backend.created]
-    assert titles == ["Alpha"]              # Beta untouched, though it has an image
-    assert all("id-2" not in pair for pair in backend.renamed)
+    result = run.apply(backend=backend)
+    assert {t for t, _ in backend.created} == {"Alpha", "Beta"}
+    reasons = {c.title: c.reason for c in result.creates}
+    assert reasons == {"Alpha": "edited", "Beta": "reformat"}
+    assert len(result.archives) == 2
 
 
 def test_apply_dry_run_writes_nothing(backend, tmp_path: Path):
@@ -219,7 +220,7 @@ def test_apply_dry_run_writes_nothing(backend, tmp_path: Path):
     _edit(run, "Alpha", ("first note", "changed"))
     result = run.apply(dry_run=True, backend=backend)
     assert result.dry_run is True
-    assert len(result.creates) == 1 and len(result.archives) == 1
+    assert len(result.creates) == 2 and len(result.archives) == 2
     assert backend.created == [] and backend.renamed == []
     assert run.state == "working"
 
@@ -273,16 +274,20 @@ def test_apply_archives_a_dropped_note_without_creating(backend, tmp_path: Path)
     run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
     (run.path / "work" / "Beta.md").unlink()
     result = run.apply(backend=backend)
-    assert [a.title for a in result.archives] == ["Beta"]
-    assert backend.created == []
+    dropped = [a for a in result.archives if a.reason == "dropped"]
+    assert [a.title for a in dropped] == ["Beta"]
+    assert "Beta" not in {t for t, _ in backend.created}
+    assert {t for t, _ in backend.created} == {"Alpha"}          # Alpha reformatted
 
 
-def test_nothing_to_do_when_nothing_changed(backend, tmp_path: Path):
+def test_an_untouched_round_still_uploads(backend, tmp_path: Path):
+    """No edits: the round trip is itself the point."""
     run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
     result = run.apply(backend=backend)
-    assert result.nothing_to_do and result.ok
-    assert backend.created == [] and backend.renamed == []
-    assert run.state == "working"
+    assert result.ok and not result.dry_run
+    assert {c.reason for c in result.creates} == {"reformat"}
+    assert len(result.creates) == len(result.archives) == 2
+    assert run.state == "applied"
 
 
 def test_stored_title_wins_when_the_filename_is_unchanged(backend, tmp_path: Path):
@@ -306,14 +311,14 @@ def test_undo_restores_originals_and_renames_creations(backend, tmp_path: Path):
     run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
     _edit(run, "Alpha", ("first note", "changed"))
     run.apply(backend=backend)
-    created_id = "new-1"
     result = run.undo(backend=backend)
 
-    assert result.restored == ["Alpha"]
-    assert result.renamed and result.renamed[0].startswith("[tanf-undone ")
+    assert sorted(result.restored) == ["Alpha", "Beta"]
+    assert result.renamed and all(t.startswith("[tanf-undone ") for t in result.renamed)
     pairs = dict(backend.renamed)
     assert pairs["id-1"] == "Alpha"                          # archive undone
-    assert pairs[created_id].startswith("[tanf-undone ")
+    assert pairs["id-2"] == "Beta"
+    assert any(k.startswith("new-") for k in pairs)
     assert run.state == "undone"
 
 
@@ -335,7 +340,7 @@ def test_verify_says_identical_after_a_clean_apply(backend, tmp_path: Path):
     run.apply(backend=backend)
     report = run.verify(backend=backend)
     assert report.ok, [(c.title, c.status, c.diff) for c in report.checks]
-    assert [c.status for c in report.checks] == ["identical"]
+    assert {c.status for c in report.checks} == {"identical"}
 
 
 def test_verify_detects_notes_changing_the_content(backend, tmp_path: Path):
@@ -385,9 +390,6 @@ def test_reformat_uploads_an_untouched_round(backend, tmp_path: Path):
     """No edits at all: the round trip itself is the point."""
     run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
     result = run.apply(backend=backend)
-    assert result.nothing_to_do
-
-    result = run.apply(reformat=True, backend=backend)
     assert result.ok and not result.dry_run
     assert len(result.creates) == 2 and len(result.archives) == 2
     assert {t for t, _ in backend.created} == {"Alpha", "Beta"}
@@ -395,7 +397,7 @@ def test_reformat_uploads_an_untouched_round(backend, tmp_path: Path):
 
 def test_reformat_dry_run_still_writes_nothing(backend, tmp_path: Path):
     run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
-    result = run.apply(dry_run=True, reformat=True, backend=backend)
+    result = run.apply(dry_run=True, backend=backend)
     assert len(result.creates) == 2
     assert backend.created == [] and backend.renamed == []
 
@@ -404,7 +406,7 @@ def test_reformat_sends_blank_lines_as_empty_paragraphs(backend, tmp_path: Path)
     backend = FakeBackend([FakeNote("id-1", "Spaced", "<h1>Spaced</h1><div>one</div><div><br></div><div>two</div>")])
     run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
     assert "one\n\ntwo" in (run.path / "work" / "Spaced.md").read_text()
-    run.apply(reformat=True, backend=backend)
+    run.apply(backend=backend)
     html = backend.created[0][1]
     assert html == "<div>one</div><div><br></div><div>two</div>"
     assert "<p>" not in html and "<font" not in html

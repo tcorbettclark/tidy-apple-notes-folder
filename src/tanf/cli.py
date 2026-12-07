@@ -81,28 +81,48 @@ def cmd_diff(args) -> int:
 
 def cmd_apply(args) -> int:
     run = Folder.find(args.run)
-    result = run.apply(dry_run=args.dry_run, reformat=args.reformat)
+    result = run.apply(dry_run=args.dry_run)
     print(f"round   {run.path}")
+    print(f"folder  {run.name}   state: {run.state}")
     if result.aborted:
         print(f"\naborted: {result.aborted}")
         return 1
     if result.nothing_to_do:
-        print("nothing to do — no work file differs from the export")
-        print("(use --reformat to re-create every note unchanged, as a format round trip)")
+        print("nothing to do — this working copy has no notes")
         return 0
-    for c in result.creates:
-        print(f"  create   {c.title}  ({c.words} words)")
-    for a in result.archives:
-        print(f"  archive  {a.title}  ->  {a.new_title}")
+
+    groups = [
+        ("edited", "work file changed"),
+        ("renamed", "work file renamed"),
+        ("new", "no tan-slug: created"),
+        ("reformat", "unchanged: re-created to normalise formatting"),
+        ("dropped", "work file removed: archived only"),
+    ]
+    for reason, label in groups:
+        creates = [c for c in result.creates if c.reason == reason]
+        archives = [a for a in result.archives if a.reason == reason]
+        if not creates and not archives:
+            continue
+        print(f"\n{reason} — {label}")
+        for c in creates:
+            print(f"  create   {c.title}  ({c.words} words)")
+        for a in archives:
+            print(f"  archive  {a.title}  ->  {a.new_title}")
+
+    reformatted = sum(1 for c in result.creates if c.reason == "reformat")
+    edited = len(result.creates) - reformatted
     if result.errors:
         print("\nerrors:")
         for e in result.errors:
             print(f"  {e}")
         return 1
+    tally = (f"{len(result.creates)} to create "
+             f"({edited} from edits, {reformatted} reformat only), "
+             f"{len(result.archives)} to archive")
     if result.dry_run:
-        print(f"\ndry run: {len(result.creates)} to create, {len(result.archives)} to archive")
+        print(f"\ndry run: {tally}")
     else:
-        print(f"\napplied: {len(result.creates)} created, {len(result.archives)} archived")
+        print(f"\napplied: {tally}")
         print(f"round is now {run.path.name}")
     return 0
 
@@ -166,8 +186,6 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("apply", help="create the tidied notes and archive the originals")
     p.add_argument("--dry-run", action="store_true", help="show the plan, write nothing")
-    p.add_argument("--reformat", action="store_true",
-                   help="re-create every note even if unchanged (a pure format round trip)")
     p.set_defaults(func=cmd_apply)
 
     p = sub.add_parser("undo", help="restore the archived notes and rename the creations")

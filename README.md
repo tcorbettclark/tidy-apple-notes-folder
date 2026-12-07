@@ -60,7 +60,7 @@ survives in the archived note.
 | `tanf export --folder NAME` | copy a folder into a new round in the cwd |
 | `tanf status` | unchanged / edited / new / dropped / stale, per note |
 | `tanf diff [--open]` | changed notes, optionally as a Zed diff |
-| `tanf apply [--dry-run]` | create the tidied notes, archive the originals |
+| `tanf apply [--dry-run]` | re-create every note, archive the originals |
 | `tanf undo` | restore the originals, rename the creations `[tanf-undone …]` |
 | `tanf verify` | read the created notes back and compare with what was sent |
 
@@ -69,20 +69,22 @@ Working directories resolve to the current directory if it is a round, otherwise
 
 ## Applying
 
-`tanf apply --dry-run` prints exactly what would happen. `tanf apply` then does it,
-all of it or none of it:
+`tanf apply --dry-run` prints exactly what would happen, separating notes you
+(or an agent) edited from notes re-created only to normalise their formatting.
+`tanf apply` then does it, all of it or none of it:
 
 1. any note that changed in Notes since the export aborts the whole round, so you
    never get a half-applied folder;
-2. each changed work file becomes a **new note** in the same folder, with images
-   replaced by their alt text;
+2. **every** note in the round becomes a new note in the same folder, with images
+   replaced by their alt text — including notes nobody edited, because
+   re-normalising their formatting is half the point;
 3. each original is renamed `[tanf-archived <date>] …`, in place, keeping its
    images;
 4. the round is marked applied and its directory renamed `tanf-applied-…`.
 
-Only work files that differ from the export are touched. A file renamed since
-export renames the note; a file deleted means "archive this note"; a file with no
-`tan-slug` is a new note. That is the whole of split, merge and drop.
+A file renamed since export renames the note; a file deleted means "archive this
+note"; a file with no `tan-slug` is a new note. That is the whole of split, merge
+and drop.
 
 `tanf verify` closes the loop: it reads each created note back out of Notes,
 converts it to Markdown and compares it with the file that was sent. Differences

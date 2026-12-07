@@ -84,6 +84,7 @@ class PlannedCreate:
     filename: str
     sources: list[str] = field(default_factory=list)
     words: int = 0
+    reason: str = "edited"      # edited | renamed | new | reformat
 
 
 @dataclass
@@ -92,6 +93,7 @@ class PlannedArchive:
     note_id: str
     title: str
     new_title: str
+    reason: str = "edited"      # edited | renamed | dropped | reformat
 
 
 @dataclass
@@ -320,20 +322,18 @@ class Folder:
 
     # ---------------------------------------------------------------------- writing
 
-    def apply(self, *, dry_run: bool = False, reformat: bool = False,
-              backend: NotesBackend | None = None) -> "ApplyResult":
-        """Create the new notes and archive the old ones. All of it, or none of it.
+    def apply(self, *, dry_run: bool = False, backend: NotesBackend | None = None) -> "ApplyResult":
+        """Create every note in the round afresh, and archive the originals.
 
-        By default only notes whose work file differs from the export are touched,
-        so an untouched image-bearing note is left alone. ``reformat=True``
-        re-creates every note in the round unchanged — a pure round trip that
-        normalises formatting without any editing. Any note that changed in Notes
-        since export aborts the whole round before a single write.
+        Every note is re-created, not only the edited ones: the round trip is
+        itself the point, normalising formatting even when nobody touched a file.
+        A note that changed in Notes since export aborts the whole round before a
+        single write.
         """
         if self.state == "applied":
             raise NotesError(f"{self.path.name} has already been applied")
         backend = backend or AppScriptBackend()
-        result = self._plan(self.status(backend=backend, live=True), reformat=reformat)
+        result = self._plan(self.status(backend=backend, live=True))
         if dry_run or result.aborted or result.nothing_to_do:
             return result
 
@@ -441,7 +441,7 @@ class Folder:
                 return path
         return None
 
-    def _plan(self, rows: list[NoteStatus], *, reformat: bool = False) -> "ApplyResult":
+    def _plan(self, rows: list[NoteStatus]) -> "ApplyResult":
         result = ApplyResult(dry_run=True)
         blocked = [r for r in rows if r.state in {"stale", "unknown"}]
         if blocked:
@@ -451,19 +451,26 @@ class Folder:
         stamp = self.meta.get("run", "")
         for row in rows:
             entry = self.notes.get(row.slug) if row.slug else None
-            if reformat and row.state == "unchanged" and entry:
-                row = NoteStatus("edited", row.title, row.filename, row.slug, row.words, row.images,
-                                 "round trip")
-            if row.state in {"edited", "renamed", "new"}:
-                sources = [entry["id"]] if entry else []
-                result.creates.append(
-                    PlannedCreate(slug=row.slug, title=row.title, filename=row.filename,
-                                  sources=sources, words=row.words)
-                )
-            if row.state in {"edited", "renamed", "dropped"} and entry:
+            reason = {"edited": "edited", "renamed": "renamed", "new": "new"}.get(
+                row.state, "reformat"
+            )
+            if row.state == "dropped":
+                if entry:
+                    result.archives.append(
+                        PlannedArchive(slug=row.slug, note_id=entry["id"], title=entry["title"],
+                                       new_title=archive_title(entry["title"], stamp),
+                                       reason="dropped")
+                    )
+                continue
+            sources = [entry["id"]] if entry else []
+            result.creates.append(
+                PlannedCreate(slug=row.slug, title=row.title, filename=row.filename,
+                              sources=sources, words=row.words, reason=reason)
+            )
+            if entry:
                 result.archives.append(
                     PlannedArchive(slug=row.slug, note_id=entry["id"], title=entry["title"],
-                                   new_title=archive_title(entry["title"], stamp))
+                                   new_title=archive_title(entry["title"], stamp), reason=reason)
                 )
         return result
 
