@@ -7,15 +7,38 @@ from tanf import convert
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 
-def test_strip_leading_h1_removes_the_title():
-    html = "<h1>Title</h1><div>body</div>"
-    assert "<h1>" not in convert.strip_leading_h1(html)
-    assert "body" in convert.strip_leading_h1(html)
+def test_blank_lines_become_empty_paragraphs():
+    """The whole point: a blank line must survive as Notes' own spacer."""
+    assert convert.md_to_html("a\n\nb") == "<div>a</div><div><br></div><div>b</div>"
 
 
-def test_strip_leading_h1_keeps_a_later_heading():
-    html = "<div>intro</div><h1>Real heading</h1>"
-    assert "<h1>Real heading</h1>" in convert.strip_leading_h1(html)
+def test_several_blank_lines_are_counted_not_collapsed():
+    out = convert.md_to_html("a\n\n\n\nb")
+    assert out.count("<div><br></div>") == 3
+
+
+def test_one_div_per_line_and_no_paragraphs():
+    out = convert.md_to_html("one\ntwo\nthree")
+    assert out == "<div>one</div><div>two</div><div>three</div>"
+    assert "<p>" not in out
+
+
+def test_no_br_outside_spacers():
+    out = convert.md_to_html("one\ntwo\n\nthree")
+    assert out.replace("<div><br></div>", "").count("<br") == 0
+
+
+def test_headings_lists_and_tables_stay_blocks():
+    out = convert.md_to_html("## Head\n- a\n- b")
+    assert out.startswith("<h2>Head</h2>")
+    assert "<ul>" in out and "<li>a</li>" in out
+    table = convert.md_to_html("| a | b |\n| --- | --- |\n| 1 | 2 |")
+    assert "<table>" in table and "<td>1</td>" in table
+
+
+def test_no_font_sizes_are_sent():
+    out = convert.md_to_html("# Title\n\n## Head\n\nbody")
+    assert "<font" not in out and "font-size" not in out
 
 
 def test_html_to_md_unwraps_object_and_makes_a_pipe_table():

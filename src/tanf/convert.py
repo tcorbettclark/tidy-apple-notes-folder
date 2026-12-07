@@ -45,18 +45,94 @@ MARKDOWN2_EXTRAS = [
     "strikethrough",
     "task_list",
     "cuddled-lists",
-    "break-on-newline",
 ]
 
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+_BULLET_RE = re.compile(r"^\s*([-*+]|\d+[.)])\s")
+_FENCE_RE = re.compile(r"^\s*```")
+_HR_RE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+_TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
-def strip_leading_h1(html: str) -> str:
-    """Drop the title ``<h1>`` — the title is the filename, not part of the body."""
-    m = re.search(r"<h1[^>]*>.*?</h1>", html, re.S | re.I)
-    if not m:
-        return html
-    if _LEADING_JUNK_RE.match(html[: m.start()]).end() != m.start():
-        return html  # an h1 that isn't first is content; keep it
-    return html[: m.start()] + html[m.end():]
+
+def _inline(text: str) -> str:
+    """Render one line's inline Markdown, without any block wrapper."""
+    html = markdown2.markdown(text.strip(), extras=MARKDOWN2_EXTRAS).strip()
+    if html.startswith("<p>") and html.endswith("</p>"):
+        html = html[3:-4]
+    return html
+
+
+def _block(lines: list[str]) -> str:
+    return markdown2.markdown("\n".join(lines), extras=MARKDOWN2_EXTRAS).strip()
+
+
+def md_to_html(markdown_text: str) -> str:
+    """Markdown → the HTML shape Notes itself stores.
+
+    Notes has no paragraph margin: a blank line is a literal empty paragraph
+    (``<div><br></div>``) and one line of text is one ``<div>``. Markdown cannot
+    express "three blank lines", so blank runs are counted here, before anything
+    collapses them — otherwise a tidy silently deletes the document's breathing
+    room. No font sizes are sent; Notes decides its own styling.
+    """
+    lines = markdown_text.replace("\r\n", "\n").split("\n")
+    out: list[str] = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
+        if not line.strip():
+            blank = 0
+            while i < n and not lines[i].strip():
+                blank += 1
+                i += 1
+            out.append("<div><br></div>" * blank)
+            continue
+
+        if _FENCE_RE.match(line):
+            block = []
+            while i < n:
+                block.append(lines[i])
+                if len(block) > 1 and _FENCE_RE.match(lines[i]):
+                    i += 1
+                    break
+                i += 1
+            out.append(_block(block))
+            continue
+
+        heading = _HEADING_RE.match(line)
+        if heading:
+            out.append(f"<h{len(heading.group(1))}>{_inline(heading.group(2))}</h{len(heading.group(1))}>")
+            i += 1
+            continue
+
+        if _HR_RE.match(line):
+            out.append("<hr>")
+            i += 1
+            continue
+
+        if _BULLET_RE.match(line):
+            block = []
+            while i < n and (not lines[i].strip() or _BULLET_RE.match(lines[i])
+                             or lines[i].startswith(("  ", "\t"))):
+                if not lines[i].strip():
+                    break
+                block.append(lines[i])
+                i += 1
+            out.append(_block(block))
+            continue
+
+        if line.strip().startswith("|") and i + 1 < n and _TABLE_SEP_RE.match(lines[i + 1]):
+            block = []
+            while i < n and lines[i].strip().startswith("|"):
+                block.append(lines[i])
+                i += 1
+            out.append(_block(block))
+            continue
+
+        out.append(f"<div>{_inline(line)}</div>")
+        i += 1
+    return "".join(out)
 
 
 def _unwrap_objects(soup: BeautifulSoup) -> None:
@@ -70,8 +146,6 @@ def html_to_md(html: str) -> str:
     return markdownify(str(soup), heading_style="ATX", bullets="-").strip() + "\n"
 
 
-def md_to_html(markdown_text: str) -> str:
-    return markdown2.markdown(markdown_text, extras=MARKDOWN2_EXTRAS)
 
 
 def note_html(body_html: str) -> str:

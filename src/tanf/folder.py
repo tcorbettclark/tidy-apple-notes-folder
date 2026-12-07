@@ -320,17 +320,20 @@ class Folder:
 
     # ---------------------------------------------------------------------- writing
 
-    def apply(self, *, dry_run: bool = False, backend: NotesBackend | None = None) -> "ApplyResult":
+    def apply(self, *, dry_run: bool = False, reformat: bool = False,
+              backend: NotesBackend | None = None) -> "ApplyResult":
         """Create the new notes and archive the old ones. All of it, or none of it.
 
-        Only notes whose work file differs from the export are touched. Any note
-        that changed in Notes since export aborts the whole round before a single
-        write, because a half-applied round is neither applied nor undone.
+        By default only notes whose work file differs from the export are touched,
+        so an untouched image-bearing note is left alone. ``reformat=True``
+        re-creates every note in the round unchanged — a pure round trip that
+        normalises formatting without any editing. Any note that changed in Notes
+        since export aborts the whole round before a single write.
         """
         if self.state == "applied":
             raise NotesError(f"{self.path.name} has already been applied")
         backend = backend or AppScriptBackend()
-        result = self._plan(self.status(backend=backend, live=True))
+        result = self._plan(self.status(backend=backend, live=True), reformat=reformat)
         if dry_run or result.aborted or result.nothing_to_do:
             return result
 
@@ -438,7 +441,7 @@ class Folder:
                 return path
         return None
 
-    def _plan(self, rows: list[NoteStatus]) -> "ApplyResult":
+    def _plan(self, rows: list[NoteStatus], *, reformat: bool = False) -> "ApplyResult":
         result = ApplyResult(dry_run=True)
         blocked = [r for r in rows if r.state in {"stale", "unknown"}]
         if blocked:
@@ -448,6 +451,9 @@ class Folder:
         stamp = self.meta.get("run", "")
         for row in rows:
             entry = self.notes.get(row.slug) if row.slug else None
+            if reformat and row.state == "unchanged" and entry:
+                row = NoteStatus("edited", row.title, row.filename, row.slug, row.words, row.images,
+                                 "round trip")
             if row.state in {"edited", "renamed", "new"}:
                 sources = [entry["id"]] if entry else []
                 result.creates.append(
@@ -465,6 +471,8 @@ class Folder:
         """The title and the HTML body to send to Notes for one work file."""
         path = self.path / "work" / filename
         front, body = read_front(path.read_text(encoding="utf-8"))
+        # front matter is followed by one blank line; it is not part of the body
+        body = body.strip("\n")
         entry = self.notes.get(str(front.get("tan-slug") or ""))
         # The filename is the title, unless it has not been renamed — in which case
         # the stored title wins, so a title the filesystem could not represent
@@ -529,8 +537,10 @@ Notes. Nothing you do here touches Notes. When you are finished, a human runs
 - **Images** appear as Markdown links into `../images/`. Look at them. Replace
   them with prose where you can — an image cannot be written back to Notes, so
   any picture still linked when the round is applied is dropped.
-- **Formatting is lossy both ways.** Headings come back as bold text, checklists
-  and highlights flatten, tables survive. Prefer plain prose and bullets.
+- **Keep the shape.** Preserve the note's existing structure: do not turn prose
+  into bullet lists or bullets into prose, keep section breaks and blank lines.
+  Formatting is lossy — a heading returns as larger bold text, checklists and
+  highlights flatten, tables survive.
 - **Keep the meaning.** These are someone's own notes. Tidy them; do not rewrite
   opinions, invent facts or pad. If a note is already good, leave it alone.
 

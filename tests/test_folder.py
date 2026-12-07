@@ -376,3 +376,35 @@ def test_verify_needs_something_applied(backend, tmp_path: Path):
     from tanf.backend import NotesError
     with _pytest.raises(NotesError):
         run.verify(backend=backend)
+
+
+# --------------------------------------------------------------------- reformat
+
+
+def test_reformat_uploads_an_untouched_round(backend, tmp_path: Path):
+    """No edits at all: the round trip itself is the point."""
+    run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    result = run.apply(backend=backend)
+    assert result.nothing_to_do
+
+    result = run.apply(reformat=True, backend=backend)
+    assert result.ok and not result.dry_run
+    assert len(result.creates) == 2 and len(result.archives) == 2
+    assert {t for t, _ in backend.created} == {"Alpha", "Beta"}
+
+
+def test_reformat_dry_run_still_writes_nothing(backend, tmp_path: Path):
+    run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    result = run.apply(dry_run=True, reformat=True, backend=backend)
+    assert len(result.creates) == 2
+    assert backend.created == [] and backend.renamed == []
+
+
+def test_reformat_sends_blank_lines_as_empty_paragraphs(backend, tmp_path: Path):
+    backend = FakeBackend([FakeNote("id-1", "Spaced", "<h1>Spaced</h1><div>one</div><div><br></div><div>two</div>")])
+    run = Folder.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    assert "one\n\ntwo" in (run.path / "work" / "Spaced.md").read_text()
+    run.apply(reformat=True, backend=backend)
+    html = backend.created[0][1]
+    assert html == "<div>one</div><div><br></div><div>two</div>"
+    assert "<p>" not in html and "<font" not in html
