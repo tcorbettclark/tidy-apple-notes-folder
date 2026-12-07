@@ -9,7 +9,7 @@ from pathlib import Path
 from .backend import NotesError
 from .round import Round
 
-STATE_ORDER = ["stale", "edited", "new", "dropped", "unknown", "unchanged"]
+STATE_ORDER = ["stale", "edited", "renamed", "new", "dropped", "unknown", "unchanged"]
 
 
 def _print_status(rows) -> None:
@@ -78,6 +78,51 @@ def cmd_diff(args) -> int:
     return 0
 
 
+def cmd_apply(args) -> int:
+    run = Round.find(args.run)
+    result = run.apply(dry_run=args.dry_run)
+    print(f"round   {run.path}")
+    if result.aborted:
+        print(f"\naborted: {result.aborted}")
+        return 1
+    if result.nothing_to_do:
+        print("nothing to do — no work file differs from the export")
+        return 0
+    for c in result.creates:
+        print(f"  create   {c.title}  ({c.words} words)")
+    for a in result.archives:
+        print(f"  archive  {a.title}  ->  {a.new_title}")
+    if result.errors:
+        print("\nerrors:")
+        for e in result.errors:
+            print(f"  {e}")
+        return 1
+    if result.dry_run:
+        print(f"\ndry run: {len(result.creates)} to create, {len(result.archives)} to archive")
+    else:
+        print(f"\napplied: {len(result.creates)} created, {len(result.archives)} archived")
+        print(f"round is now {run.path.name}")
+    return 0
+
+
+def cmd_undo(args) -> int:
+    run = Round.find(args.run)
+    result = run.undo()
+    print(f"round   {run.path}")
+    for title in result.restored:
+        print(f"  restored  {title}")
+    for title in result.renamed:
+        print(f"  undone    {title}")
+    if result.errors:
+        print("\nerrors:")
+        for e in result.errors:
+            print(f"  {e}")
+        return 1
+    print(f"\nundone. {len(result.renamed)} created note(s) were renamed, not deleted:"
+          f" remove them in Notes when you are happy.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tan", description=__doc__)
     parser.add_argument("--run", type=Path, default=None,
@@ -97,6 +142,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("diff", help="changed notes; --open for a Zed diff")
     p.add_argument("--open", action="store_true")
     p.set_defaults(func=cmd_diff)
+
+    p = sub.add_parser("apply", help="create the tidied notes and archive the originals")
+    p.add_argument("--dry-run", action="store_true", help="show the plan, write nothing")
+    p.set_defaults(func=cmd_apply)
+
+    p = sub.add_parser("undo", help="restore the archived notes and rename the creations")
+    p.set_defaults(func=cmd_undo)
 
     args = parser.parse_args(argv)
     try:

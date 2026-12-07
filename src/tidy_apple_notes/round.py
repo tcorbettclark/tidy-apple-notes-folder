@@ -16,12 +16,13 @@ import yaml
 
 from . import convert
 from .backend import AppScriptBackend, NotesBackend, NotesError
-from .names import is_archived, new_slug, safe_filename
+from .names import archive_title, is_generated, new_slug, safe_filename
 
 RUN_PREFIX = "tan-working-"
 APPLIED_PREFIX = "tan-applied-"
 META_FILE = "meta.json"
 AGENTS_FILE = "AGENTS.md"
+APPLIED_LOG = "applied.jsonl"
 DIRS = ("before", "work", "images")
 WORK_AFTER = "../images/"
 
@@ -71,7 +72,48 @@ class NoteStatus:
 
     @property
     def changed(self) -> bool:
-        return self.state in {"edited", "new", "dropped"}
+        return self.state in {"edited", "renamed", "new", "dropped"}
+
+
+@dataclass
+class PlannedCreate:
+    slug: str | None
+    title: str
+    filename: str
+    sources: list[str] = field(default_factory=list)
+    words: int = 0
+
+
+@dataclass
+class PlannedArchive:
+    slug: str
+    note_id: str
+    title: str
+    new_title: str
+
+
+@dataclass
+class ApplyResult:
+    dry_run: bool = True
+    creates: list[PlannedCreate] = field(default_factory=list)
+    archives: list[PlannedArchive] = field(default_factory=list)
+    aborted: str | None = None
+    errors: list[str] = field(default_factory=list)
+
+    @property
+    def nothing_to_do(self) -> bool:
+        return not self.creates and not self.archives
+
+    @property
+    def ok(self) -> bool:
+        return self.aborted is None and not self.errors
+
+
+@dataclass
+class UndoResult:
+    restored: list[str] = field(default_factory=list)
+    renamed: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -137,7 +179,7 @@ class Round:
             (path / d).mkdir(parents=True, exist_ok=True)
 
         for note, html in zip(all_notes, bodies):
-            if is_archived(note.title):
+            if is_generated(note.title):
                 continue
             run._add_note(note, html, extract_images)
         run.save()
@@ -249,7 +291,12 @@ class Round:
                 continue
             before = self.path / "before" / entry["filename"]
             old = before.read_text(encoding="utf-8") if before.exists() else ""
-            state = "unchanged" if body_hash(old) == body_hash(body) else "edited"
+            if body_hash(old) != body_hash(body):
+                state = "edited"
+            elif path.name != entry["filename"]:
+                state = "renamed"       # the filename is the title, so this is a change
+            else:
+                state = "unchanged"
             detail = ""
             if live:
                 now = live_modified.get(entry["id"])
@@ -264,8 +311,127 @@ class Round:
                 rows.append(NoteStatus("dropped", entry["title"], entry["filename"], slug,
                                        entry["words"], len(entry.get("images") or []),
                                        "work file removed — will be archived"))
-        order = {"stale": 0, "edited": 1, "new": 2, "dropped": 3, "unknown": 4, "unchanged": 5}
+        order = {"stale": 0, "edited": 1, "renamed": 2, "new": 3, "dropped": 4,
+                 "unknown": 5, "unchanged": 6}
         return sorted(rows, key=lambda r: (order.get(r.state, 9), r.title.lower()))
+
+    # ---------------------------------------------------------------------- writing
+
+    def apply(self, *, dry_run: bool = False, backend: NotesBackend | None = None) -> "ApplyResult":
+        """Create the new notes and archive the old ones. All of it, or none of it.
+
+        Only notes whose work file differs from the export are touched. Any note
+        that changed in Notes since export aborts the whole round before a single
+        write, because a half-applied round is neither applied nor undone.
+        """
+        if self.state == "applied":
+            raise NotesError(f"{self.path.name} has already been applied")
+        backend = backend or AppScriptBackend()
+        result = self._plan(self.status(backend=backend, live=True))
+        if dry_run or result.aborted or result.nothing_to_do:
+            return result
+
+        result.dry_run = False
+        stamp = self.meta.get("run", "")
+        self._write_plan(result)
+        for item in result.creates:
+            try:
+                title, html = self._payload(item.filename)
+                new_id = backend.create(self.folder, title, html)
+                self._log(action="create", slug=item.slug, title=title, id=new_id,
+                          sources=item.sources)
+            except Exception as exc:  # noqa: BLE001
+                result.errors.append(f"create {item.filename}: {exc}")
+        for item in result.archives:
+            try:
+                backend.rename(item.note_id, item.new_title)
+                self._log(action="archive", slug=item.slug, id=item.note_id,
+                          before=item.title, after=item.new_title)
+            except Exception as exc:  # noqa: BLE001
+                result.errors.append(f"archive {item.title}: {exc}")
+        if not result.errors:
+            self.mark_applied()
+        return result
+
+    def undo(self, *, backend: NotesBackend | None = None) -> "UndoResult":
+        """Put the notes back. Creations are renamed, never deleted."""
+        if self.state != "applied":
+            raise NotesError(f"{self.path.name} is {self.state}, not applied; nothing to undo")
+        backend = backend or AppScriptBackend()
+        stamp = self.meta.get("run", "")
+        result = UndoResult()
+        for entry in reversed(self._read_log()):
+            try:
+                if entry["action"] == "create":
+                    new_title = archive_title(entry["title"], stamp, kind="undone")
+                    backend.rename(entry["id"], new_title)
+                    result.renamed.append(new_title)
+                elif entry["action"] == "archive":
+                    backend.rename(entry["id"], entry["before"])
+                    result.restored.append(entry["before"])
+            except Exception as exc:  # noqa: BLE001
+                result.errors.append(f"{entry.get('title') or entry.get('before')}: {exc}")
+        self.mark("undone")
+        return result
+
+    def _plan(self, rows: list[NoteStatus]) -> "ApplyResult":
+        result = ApplyResult(dry_run=True)
+        blocked = [r for r in rows if r.state in {"stale", "unknown"}]
+        if blocked:
+            names = ", ".join(r.title for r in blocked)
+            result.aborted = f"{len(blocked)} note(s) cannot be applied: {names}"
+            return result
+        stamp = self.meta.get("run", "")
+        for row in rows:
+            entry = self.notes.get(row.slug) if row.slug else None
+            if row.state in {"edited", "renamed", "new"}:
+                sources = [entry["id"]] if entry else []
+                result.creates.append(
+                    PlannedCreate(slug=row.slug, title=row.title, filename=row.filename,
+                                  sources=sources, words=row.words)
+                )
+            if row.state in {"edited", "renamed", "dropped"} and entry:
+                result.archives.append(
+                    PlannedArchive(slug=row.slug, note_id=entry["id"], title=entry["title"],
+                                   new_title=archive_title(entry["title"], stamp))
+                )
+        return result
+
+    def _payload(self, filename: str) -> tuple[str, str]:
+        """The title and the HTML body to send to Notes for one work file."""
+        path = self.path / "work" / filename
+        front, body = read_front(path.read_text(encoding="utf-8"))
+        entry = self.notes.get(str(front.get("tan-slug") or ""))
+        # The filename is the title, unless it has not been renamed — in which case
+        # the stored title wins, so a title the filesystem could not represent
+        # (one containing "/", say) survives the round trip.
+        title = entry["title"] if entry and entry["filename"] == filename else path.stem
+        return title, convert.note_html(title, convert.md_to_html(convert.strip_images(body)))
+
+    def _write_plan(self, result: "ApplyResult") -> None:
+        payload = {
+            "written": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "creates": [c.__dict__ for c in result.creates],
+            "archives": [a.__dict__ for a in result.archives],
+        }
+        (self.path / "plan.json").write_text(
+            json.dumps(payload, indent=1, ensure_ascii=False), encoding="utf-8"
+        )
+
+    def _log(self, **entry) -> None:
+        entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), **entry}
+        with (self.path / APPLIED_LOG).open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    def _read_log(self) -> list[dict]:
+        path = self.path / APPLIED_LOG
+        if not path.exists():
+            return []
+        out = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                out.append(json.loads(line))
+        return out
 
     # ------------------------------------------------------------------ documents
 

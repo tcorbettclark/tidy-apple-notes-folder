@@ -60,3 +60,31 @@ def test_notes_are_untouched_by_export(live_folder, tmp_path: Path):
     Round.export(live_folder, parent=tmp_path)
     after = {(n.id, n.title, n.modified) for n in backend.folder_notes(live_folder)}
     assert before == after
+
+
+@pytest.mark.live_write
+def test_apply_and_undo_round_trip(live_folder, tmp_path: Path):
+    """The whole loop, against TEST. Leaves one `[tan-undone …]` note behind:
+    the tool never deletes, so cleanup is the operator's."""
+    from tidy_apple_notes.backend import AppScriptBackend
+
+    backend = AppScriptBackend()
+    run = Round.export(live_folder, parent=tmp_path)
+    target = min(run.notes.values(), key=lambda n: n["words"])["filename"]
+    work = run.path / "work" / target
+    work.write_text(work.read_text(encoding="utf-8") + "\n- tidied by the round\n", encoding="utf-8")
+    title = work.stem
+
+    before = {n.title for n in backend.folder_notes(live_folder)}
+    result = run.apply(backend=backend)
+    assert result.ok, result.aborted or result.errors
+    after = {n.title for n in backend.folder_notes(live_folder)}
+
+    archived = {n for n in after - before if n.startswith("[tan-archived ")}
+    assert len(result.creates) == len(result.archives) == 1
+    assert archived and title in next(iter(archived))
+
+    undo = run.undo(backend=backend)
+    assert undo.restored == [title]
+    assert undo.renamed and undo.renamed[0].startswith("[tan-undone ")
+    assert title in {x.title for x in backend.folder_notes(live_folder)}

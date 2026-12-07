@@ -2,7 +2,7 @@
 
 import pytest
 
-from tidy_apple_notes.names import archive_title, is_archived, new_slug, safe_filename
+from tidy_apple_notes.names import archive_title, is_generated, new_slug, safe_filename
 
 
 @pytest.mark.parametrize(
@@ -30,25 +30,26 @@ def test_safe_filename_truncates():
     [
         "[tan-archived 2026-12-07T1530] Foo",
         "[tan-pytest-archived 2026-12-07T1530] Foo",
+        "[tan-undone 2026-12-07T1530] Foo",
     ],
 )
-def test_is_archived_recognises_both_prefixes(title):
-    assert is_archived(title)
+def test_is_generated_recognises_tool_titles(title):
+    assert is_generated(title)
 
 
 @pytest.mark.parametrize("title", ["Foo", "[archived] Foo", "[tan-] Foo", ""])
-def test_is_archived_ignores_everything_else(title):
-    assert not is_archived(title)
+def test_is_generated_ignores_everything_else(title):
+    assert not is_generated(title)
 
 
-def test_archive_title_round_trips_through_is_archived():
+def test_archive_title_round_trips_through_is_generated():
     title = archive_title("Foo", "2026-12-07T1530")
     assert title == "[tan-archived 2026-12-07T1530] Foo"
-    assert is_archived(title)
+    assert is_generated(title)
 
 
 def test_pytest_archive_title_round_trips():
-    assert is_archived(archive_title("Foo", "2026-12-07T1530", kind="pytest-archived"))
+    assert is_generated(archive_title("Foo", "2026-12-07T1530", kind="pytest-archived"))
 
 
 def test_new_slug_is_opaque_and_unique():

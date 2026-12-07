@@ -11,8 +11,9 @@ from __future__ import annotations
 import re
 import secrets
 
-# "[tan-archived 2026-12-07T1530] Foo" and "[tan-pytest-archived …] Foo"
-ARCHIVE_RE = re.compile(r"^\[tan-(?:[\w]+-)?archived\b")
+# "[tan-archived 2026-12-07T1530] Foo", "[tan-pytest-archived …] Foo",
+# "[tan-undone …] Foo" — every title the tool generates for its own bookkeeping.
+GENERATED_RE = re.compile(r"^\[tan-(?:[\w]+-)?(?:archived|undone)\b")
 
 MAX_STEM = 180
 
@@ -26,8 +27,9 @@ def safe_filename(title: str) -> str:
     return stem or "untitled"
 
 
-def is_archived(title: str) -> bool:
-    return bool(ARCHIVE_RE.match(title or ""))
+def is_generated(title: str) -> bool:
+    """True for titles `tan` created itself: archived notes and undone creations."""
+    return bool(GENERATED_RE.match(title or ""))
 
 
 def stamp_now(prefix: int = 0) -> str:

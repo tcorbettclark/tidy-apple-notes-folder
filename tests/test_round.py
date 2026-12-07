@@ -125,8 +125,8 @@ def test_renaming_a_work_file_is_not_a_drop(backend, tmp_path: Path):
     run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
     (run.path / "work" / "Alpha.md").rename(run.path / "work" / "Alpha renamed.md")
     rows = {r.title: r for r in run.status(backend=backend)}
-    # matched by slug, so it is still the same note
-    assert "Alpha" in rows and rows["Alpha"].state == "unchanged"
+    # matched by slug, so it is still the same note — and a rename is a change
+    assert "Alpha" in rows and rows["Alpha"].state == "renamed"
     assert not any(r.state == "dropped" for r in rows.values())
 
 
@@ -175,3 +175,146 @@ def test_a_folder_name_with_braces_does_not_break_export(tmp_path: Path):
     run = Round.export("A{B}", parent=tmp_path, backend=backend)
     assert run.folder == "A{B}"
     assert (run.path / "AGENTS.md").exists()
+
+
+# ------------------------------------------------------------------ apply and undo
+
+
+def _edit(run, title: str, new_text: str) -> None:
+    path = run.path / "work" / f"{title}.md"
+    path.write_text(path.read_text().replace(new_text[0], new_text[1]), encoding="utf-8")
+
+
+def test_apply_creates_and_archives(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    _edit(run, "Alpha", ("first note", "first note, tidied"))
+    result = run.apply(backend=backend)
+
+    assert result.dry_run is False and result.ok
+    assert [c.title for c in result.creates] == ["Alpha"]
+    assert [a.title for a in result.archives] == ["Alpha"]
+    assert backend.created[0][0] == "Alpha"
+    assert backend.created[0][1].startswith("<h1>Alpha</h1>")
+    assert "first note, tidied" in backend.created[0][1]
+    assert backend.renamed == [("id-1", "[tan-archived 2025-01-01T0000] Alpha")] or \
+        backend.renamed[0][1].startswith("[tan-archived ")
+
+
+def test_apply_only_touches_changed_notes(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    _edit(run, "Alpha", ("first note", "changed"))
+    run.apply(backend=backend)
+    titles = [t for t, _ in backend.created]
+    assert titles == ["Alpha"]              # Beta untouched, though it has an image
+    assert all("id-2" not in pair for pair in backend.renamed)
+
+
+def test_apply_dry_run_writes_nothing(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    _edit(run, "Alpha", ("first note", "changed"))
+    result = run.apply(dry_run=True, backend=backend)
+    assert result.dry_run is True
+    assert len(result.creates) == 1 and len(result.archives) == 1
+    assert backend.created == [] and backend.renamed == []
+    assert run.state == "working"
+
+
+def test_apply_aborts_wholesale_on_a_stale_note(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    _edit(run, "Alpha", ("first note", "changed"))
+    backend.live("id-2").modified = datetime(2026, 12, 7, 9, 0)
+    result = run.apply(backend=backend)
+    assert result.aborted and "Beta" in result.aborted
+    assert backend.created == [] and backend.renamed == []
+    assert run.state == "working"
+
+
+def test_apply_marks_and_renames_the_round(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    _edit(run, "Alpha", ("first note", "changed"))
+    run.apply(backend=backend)
+    assert run.state == "applied"
+    assert run.path.name.startswith("tan-applied-")
+    assert Round.open(run.path).state == "applied"
+
+
+def test_apply_refuses_a_second_time(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    _edit(run, "Alpha", ("first note", "changed"))
+    run.apply(backend=backend)
+    import pytest as _pytest
+    from tidy_apple_notes.backend import NotesError
+    with _pytest.raises(NotesError):
+        run.apply(backend=backend)
+
+
+def test_apply_strips_images_from_the_created_note(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    _edit(run, "Beta", ("second", "second, tidied"))
+    run.apply(backend=backend)
+    html = dict((t, h) for t, h in backend.created)["Beta"]
+    assert "data:image" not in html and "images/" not in html
+
+
+def test_apply_creates_a_note_for_a_file_with_no_slug(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    (run.path / "work" / "Gamma.md").write_text("brand new note\n")
+    result = run.apply(backend=backend)
+    assert [c.title for c in result.creates if c.slug is None] == ["Gamma"]
+    assert dict((t, h) for t, h in backend.created)["Gamma"].startswith("<h1>Gamma</h1>")
+
+
+def test_apply_archives_a_dropped_note_without_creating(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    (run.path / "work" / "Beta.md").unlink()
+    result = run.apply(backend=backend)
+    assert [a.title for a in result.archives] == ["Beta"]
+    assert backend.created == []
+
+
+def test_nothing_to_do_when_nothing_changed(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    result = run.apply(backend=backend)
+    assert result.nothing_to_do and result.ok
+    assert backend.created == [] and backend.renamed == []
+    assert run.state == "working"
+
+
+def test_stored_title_wins_when_the_filename_is_unchanged(backend, tmp_path: Path):
+    backend = FakeBackend([FakeNote("id-9", "A/B test", "<h1>A/B test</h1><div>x</div>")])
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    assert (run.path / "work" / "A-B test.md").exists()      # / cannot live in a filename
+    _edit(run, "A-B test", ("x", "y"))
+    run.apply(backend=backend)
+    assert backend.created[0][0] == "A/B test"               # title survives intact
+
+
+def test_renaming_a_work_file_renames_the_note(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    path = run.path / "work" / "Alpha.md"
+    path.rename(run.path / "work" / "Alpha Prime.md")
+    run.apply(backend=backend)
+    assert backend.created[0][0] == "Alpha Prime"
+
+
+def test_undo_restores_originals_and_renames_creations(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    _edit(run, "Alpha", ("first note", "changed"))
+    run.apply(backend=backend)
+    created_id = "new-1"
+    result = run.undo(backend=backend)
+
+    assert result.restored == ["Alpha"]
+    assert result.renamed and result.renamed[0].startswith("[tan-undone ")
+    pairs = dict(backend.renamed)
+    assert pairs["id-1"] == "Alpha"                          # archive undone
+    assert pairs[created_id].startswith("[tan-undone ")
+    assert run.state == "undone"
+
+
+def test_undo_requires_an_applied_round(backend, tmp_path: Path):
+    run = Round.export("Ctrl Thinking", parent=tmp_path, backend=backend)
+    import pytest as _pytest
+    from tidy_apple_notes.backend import NotesError
+    with _pytest.raises(NotesError):
+        run.undo(backend=backend)

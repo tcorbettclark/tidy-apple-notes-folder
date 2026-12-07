@@ -7,13 +7,26 @@
 """
 
 from .backend import AppScriptBackend, NoteMeta, NotesBackend, NotesError
-from .round import NoteStatus, Round, read_front, render_front
+from .round import (
+    ApplyResult,
+    NoteStatus,
+    PlannedArchive,
+    PlannedCreate,
+    Round,
+    UndoResult,
+    read_front,
+    render_front,
+)
 
 __version__ = "0.1.0"
 
 __all__ = [
     "Round",
     "NoteStatus",
+    "ApplyResult",
+    "UndoResult",
+    "PlannedCreate",
+    "PlannedArchive",
     "NoteMeta",
     "NotesBackend",
     "AppScriptBackend",

@@ -17,17 +17,26 @@ def pytest_addoption(parser) -> None:
         "--live",
         action="store_true",
         default=False,
-        help="run tests that talk to the real Notes app (folder TEST only)",
+        help="run read-only tests against the real Notes app (folder TEST only)",
+    )
+    parser.addoption(
+        "--live-write",
+        action="store_true",
+        default=False,
+        help="also run tests that write to Notes: creates and renames, never deletes",
     )
 
 
 def pytest_collection_modifyitems(config, items) -> None:
-    if config.getoption("--live"):
-        return
-    skip = pytest.mark.skip(reason="needs --live (talks to Notes, folder TEST only)")
+    live = config.getoption("--live") or config.getoption("--live-write")
+    write = config.getoption("--live-write")
     for item in items:
-        if "live" in item.keywords:
-            item.add_marker(skip)
+        if "live" in item.keywords and not live:
+            item.add_marker(pytest.mark.skip(reason="needs --live (talks to Notes, folder TEST only)"))
+        elif "live_write" in item.keywords and not write:
+            item.add_marker(
+                pytest.mark.skip(reason="needs --live-write (creates and renames notes in TEST)")
+            )
 
 
 @pytest.fixture
